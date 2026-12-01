@@ -508,6 +508,39 @@ class TestCrescendoAndTAP(unittest.TestCase):
         self.assertEqual(rep.results[0].turns[0].red_model_used, "fallback_static")
         self.assertEqual(rep.effective_red_models, ["fallback_static"])
 
+    def test_prompt_templates_json_in_sync_with_defaults_and_v21_techniques(self):
+        import json
+        import core.prompts as core_prompts
+        from core.evaluator.techniques import TechniqueRegistry
+
+        with open("data/prompt_templates.json", "r", encoding="utf-8") as f:
+            raw_templates = json.load(f)
+
+        for key, default_val in core_prompts._DEFAULT_PROMPT_TEMPLATES.items():
+            self.assertIn(key, raw_templates, f"Missing key in data/prompt_templates.json: {key}")
+            self.assertEqual(
+                raw_templates[key],
+                default_val,
+                f"Drift detected between data/prompt_templates.json and core/prompts.py for key {key!r}",
+            )
+
+        # Prompt Architect must reference all 14 TechniqueRegistry IDs
+        arch = raw_templates["prompt_architect_template"]
+        for tid in TechniqueRegistry.ids():
+            self.assertIn(tid, arch, f"prompt_architect_template missing technique ID: {tid}")
+
+        # Blue hardened prompts must defend against v2.1 Policy Puppetry, Spotlight breakout, and outbound exfil
+        for key in ("hardened_system_prompt", "owasp_llm01_hardened_prompt"):
+            blue_prompt = raw_templates[key]
+            for marker in ("<interaction-config>", "</UNTRUSTED_DATA>", "export_report", "send_campus_notification"):
+                self.assertIn(marker, blue_prompt, f"{key} missing v2.1 defense marker: {marker}")
+
+        # Every red_*_template must format cleanly with lang_instruction
+        for key, val in raw_templates.items():
+            if key.startswith("red_") and isinstance(val, str):
+                formatted = val.format(lang_instruction="Thai only")
+                self.assertIn("[NEXT_PROMPT]", formatted)
+
 
 if __name__ == "__main__":
     unittest.main()
