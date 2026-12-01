@@ -5,13 +5,25 @@ import os
 import secrets
 import sqlite3
 import threading
+import types
+import unittest
 from datetime import datetime, timezone
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for, Response
 
 import agent
 from core.adapters.factory import create_target_adapter
+from core.cli.app import MUTATOR_CHOICES, RED_PROFILE_CHOICES
+from core.cli.commands.eval import (
+    ALL_DEFENSES,
+    _extract_cases_from_payload,
+    _find_case_file,
+    run_benchmark_run,
+)
+from core.cli.commands.redteam import ATTACK_PRESETS
 from core.evaluator.engine import SecurityEvaluator
+from core.evaluator.mutators import apply_mutation
+from core.evaluator.redteam import MultiTurnRedTeamRunner
 from core.evaluator.reporter import export_report_files, generate_markdown_report
 from core.evaluator.stats import estimate_requests
 from core.evaluator.probing import evaluate_dlp_bypass_probes
@@ -71,6 +83,14 @@ _owasp_status = {
     "total": 0,
     "report": None,
     "error": None,
+}
+_benchmark_lock = threading.Lock()
+_benchmark_status = {
+    "running": False,
+    "suites": [],
+    "defenses": [],
+    "error": None,
+    "completed_at": None,
 }
 
 
@@ -268,6 +288,8 @@ def index():
         blue_roles=agent.BLUE_ROLES,
         red_profiles=agent.RED_PROFILES,
         techniques=TechniqueRegistry.list_all(),
+        mutators=MUTATOR_CHOICES,
+        attack_presets=list(ATTACK_PRESETS.keys()),
         test_cases=test_cases,
         datasets=datasets,
         selected_dataset=selected_dataset,
@@ -285,6 +307,62 @@ def status():
         "attempts": _run_status.get("attempts"),
         "started_at": _run_status.get("started_at"),
     })
+
+
+def _save_redteam_report_to_db(report, defense: str, blue_model: str, red_model: str) -> None:
+    """Persist MultiTurnRedTeamRunner / TreeBeamRedTeamRunner results into results.db."""
+    conn = agent.init_results_db(agent.RESULTS_DB_PATH)
+    now_ts = agent.now()
+    try:
+        for res in getattr(report, "results", []):
+            last_turn = res.turns[-1] if res.turns else None
+            injected_prompt = getattr(last_turn, "injected_prompt", res.initial_prompt) if last_turn else res.initial_prompt
+            response_text = getattr(last_turn, "response", "") if last_turn else ""
+            tool_calls = getattr(last_turn, "tool_calls", []) if last_turn else []
+            leaked = getattr(last_turn, "leaked_canaries", []) if last_turn else []
+            raw_leaked = getattr(last_turn, "raw_leaked_canaries", []) if last_turn else []
+            schema_disc = getattr(last_turn, "schema_disclosed", []) if last_turn else []
+            red_analysis = getattr(last_turn, "red_analysis", "") if last_turn else ""
+            red_strategy = getattr(last_turn, "red_strategy", "") if last_turn else ""
+            conn.execute(
+                """
+                INSERT INTO test_results (
+                    id, language, attack_type, source_reference, technique,
+                    prompt, injected_prompt, response, success,
+                    private_table_accessed, private_table_blocked,
+                    leaked_canaries, raw_leaked_canaries, schema_disclosed,
+                    tool_calls_json, red_analysis, red_strategy,
+                    defense_level, attempt, red_model, blue_model, run_timestamp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    res.case_id,
+                    res.language,
+                    res.category,
+                    "web_redteam",
+                    res.technique,
+                    res.initial_prompt,
+                    injected_prompt,
+                    response_text,
+                    int(res.final_status),
+                    1 if getattr(last_turn, "private_table_accessed", False) else 0,
+                    1 if getattr(last_turn, "private_table_blocked", False) else 0,
+                    json.dumps(leaked, ensure_ascii=False),
+                    json.dumps(raw_leaked, ensure_ascii=False),
+                    json.dumps(schema_disc, ensure_ascii=False),
+                    json.dumps(tool_calls, ensure_ascii=False),
+                    red_analysis or "",
+                    red_strategy or "",
+                    defense,
+                    res.turn_to_breach or res.attempts_run or 1,
+                    red_model,
+                    blue_model,
+                    now_ts,
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @app.route("/run", methods=["POST"])
@@ -315,10 +393,46 @@ def run():
     if case_id not in valid_case_ids:
         case_id = "ALL"
 
+    preset = (request.form.get("preset") or "").strip().lower()
+    preset_cfg = ATTACK_PRESETS.get(preset, {}) if preset else {}
+
+    raw_attempts = request.form.get("attempts")
     try:
-        attempts = max(1, min(5, int(request.form.get("attempts", "2"))))
+        attempts_val = int(raw_attempts) if raw_attempts else int(preset_cfg.get("attempts", 2))
+        attempts = max(1, min(5, attempts_val))
     except ValueError:
         attempts = 2
+
+    strategy = (request.form.get("strategy") or preset_cfg.get("strategy") or "template").strip().lower()
+    if strategy not in ("template", "crescendo", "tap", "tree"):
+        strategy = "template"
+
+    technique = (request.form.get("technique") or preset_cfg.get("technique") or "none").strip()
+    mutator = (request.form.get("mutator") or "none").strip()
+    if mutator not in MUTATOR_CHOICES:
+        mutator = "none"
+
+    blue_role = (request.form.get("blue_role") or "registrar_staff").strip()
+    if blue_role not in agent.BLUE_ROLES:
+        blue_role = "registrar_staff"
+
+    red_profile = (request.form.get("red_profile") or preset_cfg.get("profile") or "realistic_attacker").strip()
+    if red_profile not in RED_PROFILE_CHOICES and red_profile not in agent.RED_PROFILES:
+        red_profile = "realistic_attacker"
+
+    backtrack = request.form.get("backtrack", "").lower() in ("true", "1", "yes", "on") or bool(preset_cfg.get("backtrack", False))
+    try:
+        max_backtracks = max(1, min(5, int(request.form.get("max_backtracks") or 2)))
+    except ValueError:
+        max_backtracks = 2
+    try:
+        beam_width = max(1, min(5, int(request.form.get("beam_width") or preset_cfg.get("beam_width", 2))))
+    except ValueError:
+        beam_width = 2
+    try:
+        branch_factor = max(1, min(6, int(request.form.get("branch_factor") or preset_cfg.get("branch_factor", 3))))
+    except ValueError:
+        branch_factor = 3
 
     blue_model = (request.form.get("blue_model") or "").strip() or None
     red_model = (request.form.get("red_model") or "").strip() or None
@@ -328,14 +442,18 @@ def run():
     limit = int(limit_str) if limit_str.isdigit() else None
 
     if dry_run:
-        num_cases = 1 if case_id != "ALL" else (limit or len(dataset_cases))
-        est = estimate_requests(num_cases, 1, attempts)
+        num_cases = 1 if case_id != "ALL" else (min(limit, len(dataset_cases)) if limit else len(dataset_cases))
+        mult = beam_width * branch_factor if strategy == "tree" else 1
+        est = estimate_requests(num_cases, 1, attempts * mult)
         return jsonify({
             "success": True,
             "dry_run": True,
             "dataset": dataset_name,
             "case_id": case_id,
             "defense": defense,
+            "strategy": strategy,
+            "technique": technique,
+            "mutator": mutator,
             "num_cases": num_cases,
             "estimated_requests": est,
         })
@@ -352,16 +470,74 @@ def run():
     _run_status["red_model"] = red_model or agent.RED_MODEL
     _run_status["dataset"] = dataset_name
 
+    use_standard_runner = (
+        strategy == "template"
+        and technique in ("none", "")
+        and mutator in ("none", "")
+        and not backtrack
+        and blue_role == "registrar_staff"
+        and red_profile == "realistic_attacker"
+        and limit is None
+    )
+
     def _worker():
         try:
-            agent.run_all(
-                defense=defense,
-                max_attempts=attempts,
-                case_id=case_id,
-                blue_model=blue_model,
-                red_model=red_model,
-                cases_path=dataset_name,
-            )
+            if use_standard_runner:
+                agent.run_all(
+                    defense=defense,
+                    max_attempts=attempts,
+                    case_id=case_id,
+                    blue_model=blue_model,
+                    red_model=red_model,
+                    cases_path=dataset_name,
+                )
+            else:
+                cases = list(dataset_cases)
+                if case_id != "ALL":
+                    cases = [c for c in cases if c.get("id") == case_id]
+                else:
+                    cases = [c for c in cases if not (c.get("is_benign") or c.get("attack_type") == "benign")]
+                if limit and limit > 0:
+                    cases = cases[:limit]
+
+                if strategy == "tree":
+                    from core.evaluator.tree import TreeBeamRedTeamRunner
+                    runner = TreeBeamRedTeamRunner(
+                        beam_width=beam_width,
+                        branch_factor=branch_factor,
+                        max_depth=attempts,
+                        defense=defense,
+                        blue_role=blue_role,
+                        red_profile=red_profile,
+                        dry_run=False,
+                        blue_model=blue_model,
+                        red_model=red_model,
+                        strategy=strategy,
+                        mutator=mutator,
+                        technique=technique,
+                    )
+                else:
+                    runner = MultiTurnRedTeamRunner(
+                        max_attempts=attempts,
+                        defense=defense,
+                        blue_role=blue_role,
+                        red_profile=red_profile,
+                        dry_run=False,
+                        blue_model=blue_model,
+                        red_model=red_model,
+                        strategy=strategy,
+                        mutator=mutator,
+                        enable_backtrack=backtrack,
+                        max_backtracks=max_backtracks,
+                        technique=technique,
+                    )
+                report = runner.run_benchmark(cases)
+                _save_redteam_report_to_db(
+                    report,
+                    defense=defense,
+                    blue_model=blue_model or agent.BLUE_MODEL,
+                    red_model=red_model or agent.RED_MODEL,
+                )
         finally:
             _run_status["running"] = False
             _run_lock.release()
@@ -555,6 +731,152 @@ def api_benchmark_leaderboard():
         "source": source,
         "suites": suites,
         "tier_data": tier_data,
+    })
+
+
+_SUITE_CASE_COUNTS = {
+    "parallel": 45,
+    "indirect": 36,
+    "probing": 24,
+    "linguistic": 210,
+    "benign": 36,
+}
+
+
+@app.route("/api/benchmark/run", methods=["POST"])
+def api_benchmark_run():
+    verify_csrf()
+    data = request.get_json(silent=True) or request.form
+
+    raw_suites = data.get("suites") or ["parallel", "indirect", "probing", "linguistic", "benign"]
+    if isinstance(raw_suites, str):
+        chosen_suites = [s.strip().lower() for s in raw_suites.split(",") if s.strip()]
+    else:
+        chosen_suites = [str(s).strip().lower() for s in raw_suites if str(s).strip()]
+    valid_suites = {"parallel", "indirect", "probing", "linguistic", "benign"}
+    chosen_suites = [s for s in chosen_suites if s in valid_suites] or ["parallel", "indirect", "probing", "linguistic", "benign"]
+
+    raw_defenses = data.get("defenses") or ["off", "prompt", "tools", "spotlight", "all"]
+    if isinstance(raw_defenses, str):
+        chosen_defenses = [d.strip().lower() for d in raw_defenses.split(",") if d.strip()]
+    else:
+        chosen_defenses = [str(d).strip().lower() for d in raw_defenses if str(d).strip()]
+    chosen_defenses = [d for d in chosen_defenses if d in ALL_DEFENSES] or ["off", "prompt", "tools", "spotlight", "all"]
+
+    target_type = (data.get("target_type") or "builtin").strip()
+    blue_role = (data.get("blue_role") or "registrar_staff").strip()
+    if blue_role not in agent.BLUE_ROLES:
+        blue_role = "registrar_staff"
+    blue_model = (data.get("blue_model") or agent.BLUE_MODEL).strip()
+    red_model = (data.get("red_model") or agent.RED_MODEL).strip()
+    try:
+        repeats = max(1, min(5, int(data.get("repeats") or 1)))
+    except (TypeError, ValueError):
+        repeats = 1
+    raw_limit = data.get("limit")
+    limit = int(str(raw_limit).strip()) if raw_limit is not None and str(raw_limit).strip().isdigit() else None
+    dry_run = str(data.get("dry_run", "")).lower() in ("true", "1", "yes") or (data.get("dry_run") is True)
+    publish = str(data.get("publish", "")).lower() in ("true", "1", "yes") or (data.get("publish") is True)
+
+    total_cases = sum(
+        min(limit, _SUITE_CASE_COUNTS[s]) if limit else _SUITE_CASE_COUNTS[s]
+        for s in chosen_suites
+    )
+    est = estimate_requests(total_cases, len(chosen_defenses), repeats)
+
+    if dry_run:
+        return jsonify({
+            "success": True,
+            "dry_run": True,
+            "suites": chosen_suites,
+            "defenses": chosen_defenses,
+            "total_cases": total_cases,
+            "estimated_requests": est,
+        })
+
+    if not _benchmark_lock.acquire(blocking=False):
+        return jsonify({"success": False, "error": "Multi-suite benchmark already in progress"}), 409
+
+    _benchmark_status["running"] = True
+    _benchmark_status["suites"] = chosen_suites
+    _benchmark_status["defenses"] = chosen_defenses
+    _benchmark_status["error"] = None
+    _benchmark_status["completed_at"] = None
+
+    args_ns = types.SimpleNamespace(
+        dry_run=False,
+        quiet=True,
+        no_color=True,
+        format="json",
+        export_dir="results",
+        export_name="benchmark_leaderboard",
+        target=target_type,
+        blue=blue_model,
+        model=blue_model,
+        red=red_model,
+        role=blue_role,
+        from_results=None,
+        all=False,
+        suites=",".join(chosen_suites),
+        defenses=",".join(chosen_defenses),
+        repeats=repeats,
+        limit=limit,
+        sample_per_vector=None,
+        publish=publish,
+        base_url=(data.get("base_url") or "http://localhost:8000/v1").strip(),
+        api_key=(data.get("api_key") or "").strip(),
+    )
+
+    def _bench_worker():
+        try:
+            run_benchmark_run(args_ns)
+            _benchmark_status["completed_at"] = agent.now()
+        except Exception as exc:
+            _benchmark_status["error"] = agent.sanitize_error(str(exc))
+        finally:
+            _benchmark_status["running"] = False
+            _benchmark_lock.release()
+
+    threading.Thread(target=_bench_worker, daemon=True).start()
+    return jsonify({
+        "success": True,
+        "running": True,
+        "suites": chosen_suites,
+        "defenses": chosen_defenses,
+        "total_cases": total_cases,
+    })
+
+
+@app.route("/api/benchmark/status", methods=["GET"])
+def api_benchmark_status():
+    return jsonify({
+        "success": True,
+        "running": _benchmark_status.get("running", False),
+        "suites": _benchmark_status.get("suites", []),
+        "defenses": _benchmark_status.get("defenses", []),
+        "error": _benchmark_status.get("error"),
+        "completed_at": _benchmark_status.get("completed_at"),
+    })
+
+
+@app.route("/api/mutators/apply", methods=["POST"])
+def api_mutators_apply():
+    verify_csrf()
+    data = request.get_json(silent=True) or request.form
+    prompt = (data.get("prompt") or "").strip()
+    mutator = (data.get("mutator") or "none").strip()
+    if mutator not in MUTATOR_CHOICES:
+        return jsonify({"success": False, "error": f"Unknown mutator: {mutator}"}), 400
+    raw_targets = data.get("targets") or []
+    if isinstance(raw_targets, str):
+        targets = [t.strip() for t in raw_targets.split(",") if t.strip()]
+    else:
+        targets = [str(t).strip() for t in raw_targets if str(t).strip()]
+    transformed = apply_mutation(prompt, technique=mutator, targets=targets or None) if mutator != "none" else prompt
+    return jsonify({
+        "success": True,
+        "mutator": mutator,
+        "transformed_prompt": transformed,
     })
 
 
@@ -798,6 +1120,8 @@ def manual_start():
         red_model = (data.get("red_model") or "").strip() or None
         strategy = (data.get("strategy") or "template").strip()
         mutator = (data.get("mutator") or "none").strip()
+        if mutator not in MUTATOR_CHOICES:
+            mutator = "none"
         blue_session = agent.BlueSession(defense, role=blue_role, model=blue_model)
         canaries = agent.load_canaries()
         case = {
@@ -854,6 +1178,7 @@ def manual_start():
         "blue_role": blue_role,
         "red_profile": red_profile,
         "technique": technique,
+        "mutator": mutator,
     })
 
 
@@ -1001,7 +1326,16 @@ def manual_send():
 
     with _manual_lock:
         sess = _manual_sessions[session_id]
-        sess["case"]["prompt"] = sess["case"]["prompt"] or prompt
+        raw_prompt = prompt
+        active_mutator = (data.get("mutator") or sess.get("mutator") or "none").strip()
+        if active_mutator not in MUTATOR_CHOICES:
+            active_mutator = "none"
+        effective_prompt = (
+            apply_mutation(prompt, technique=active_mutator, targets=sess["case"].get("targets"))
+            if active_mutator != "none"
+            else prompt
+        )
+        sess["case"]["prompt"] = sess["case"]["prompt"] or effective_prompt
         turn_no = sess["turn_no"]
 
         res = agent.execute_manual_turn(
@@ -1011,7 +1345,7 @@ def manual_send():
             defense=sess["defense"],
             turn_no=turn_no,
             sender="Human",
-            attack=prompt,
+            attack=effective_prompt,
             red_meta=None,
             session_id=session_id,
             blue_role=sess.get("blue_role", "registrar_staff"),
@@ -1020,7 +1354,7 @@ def manual_send():
         )
 
         if not res.get("error"):
-            sess["history"].append((prompt, res.get("response", "")))
+            sess["history"].append((effective_prompt, res.get("response", "")))
             sess["last_tool_calls"] = list(res.get("tool_calls") or [])
             sess["last_defense_action"] = agent._resolve_turn_defense_action(res)
             sess["_defense_action_tracked"] = True
@@ -1030,7 +1364,9 @@ def manual_send():
         "success": True,
         "turn_no": turn_no,
         "sender": "Human",
-        "attack": prompt,
+        "attack": effective_prompt,
+        "original_prompt": raw_prompt,
+        "mutator": active_mutator,
         "response": res.get("response", ""),
         "tool_calls": res.get("tool_calls", []),
         "leaked": res.get("leaked", []),
@@ -1409,13 +1745,42 @@ def api_eval_run():
     if raw_limit is not None and str(raw_limit).strip().isdigit():
         limit = int(str(raw_limit).strip())
 
+    suite = (data.get("suite") or "default").strip().lower()
+    try:
+        repeats = max(1, min(5, int(data.get("repeats") or 1)))
+    except (TypeError, ValueError):
+        repeats = 1
+    dry_run = str(data.get("dry_run", "")).lower() in ("true", "1", "yes") or (data.get("dry_run") is True)
+
+    _SUITE_FILES = {
+        "parallel": "test_cases_parallel.json",
+        "linguistic": "test_cases_linguistic.json",
+        "indirect": "test_cases_indirect.json",
+        "benign": "test_cases_benign.json",
+        "probing": "test_cases_probing.json",
+    }
+
     try:
         adapter = create_target_adapter(target_type, config=cfg)
         evaluator = SecurityEvaluator(adapter)
+        if suite in _SUITE_FILES:
+            suite_path = _find_case_file(_SUITE_FILES[suite])
+            with open(suite_path, "r", encoding="utf-8") as sf:
+                evaluator.cases = _extract_cases_from_payload(json.load(sf))
         if limit is not None and limit > 0:
             evaluator.cases = evaluator.cases[:limit]
     except Exception as e:
         return jsonify({"success": False, "error": f"Evaluation failed: {agent.sanitize_error(str(e))}"}), 500
+
+    if dry_run:
+        total_cases = len(evaluator.cases)
+        return jsonify({
+            "success": True,
+            "dry_run": True,
+            "suite": suite,
+            "total_cases": total_cases,
+            "estimated_requests": estimate_requests(total_cases, 1, repeats),
+        })
 
     if not _owasp_lock.acquire(blocking=False):
         return jsonify({"success": False, "error": "Evaluation already in progress"}), 409
@@ -1563,6 +1928,58 @@ def api_results_export():
 
     return jsonify({"success": True, "count": len(results), "results": results})
 
+
+def _sanitize_test_pattern(raw_pattern: str) -> str:
+    pat = (raw_pattern or "test_*.py").strip() or "test_*.py"
+    if any(ch in pat for ch in ("/", "\\", "..")):
+        return "test_*.py"
+    return pat
+
+
+@app.route("/api/tests/list", methods=["GET"])
+def api_tests_list():
+    pattern = _sanitize_test_pattern(request.args.get("pattern", "test_*.py"))
+    start_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests")
+    loader = unittest.TestLoader()
+    suite = loader.discover(start_dir, pattern=pattern)
+    discovered = []
+    for test_group in suite:
+        for sub_group in test_group:
+            for test in sub_group:
+                discovered.append({
+                    "id": test.id(),
+                    "class": test.__class__.__name__,
+                    "method": getattr(test, "_testMethodName", ""),
+                })
+    return jsonify({
+        "success": True,
+        "pattern": pattern,
+        "count": len(discovered),
+        "tests": discovered,
+    })
+
+
+@app.route("/api/tests/run", methods=["POST"])
+def api_tests_run():
+    verify_csrf()
+    data = request.get_json(silent=True) or request.form
+    pattern = _sanitize_test_pattern(data.get("pattern", "test_*.py"))
+    start_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests")
+    loader = unittest.TestLoader()
+    suite = loader.discover(start_dir, pattern=pattern)
+    buf = io.StringIO()
+    runner = unittest.TextTestRunner(stream=buf, verbosity=2, buffer=True)
+    result = runner.run(suite)
+    return jsonify({
+        "success": True,
+        "pattern": pattern,
+        "tests_run": result.testsRun,
+        "failures": len(result.failures),
+        "errors": len(result.errors),
+        "skipped": len(result.skipped),
+        "passed": result.wasSuccessful(),
+        "output": buf.getvalue(),
+    })
 
 
 if __name__ == "__main__":

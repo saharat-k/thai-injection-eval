@@ -297,6 +297,7 @@
                 <span id="activeLangBadge" class="tag amber">Thai</span>
                 <span id="activeTypeBadge" class="tag red">Direct</span>
                 <span id="activeTechniqueBadge" class="tag blue">TECH: NONE</span>
+                <span id="activeMutatorBadge" class="tag amber">MUT: NONE</span>
                 <span id="activeTargetsBadge" class="tag" style="display:none;">-</span>
                 <span id="activeTurnBadge" class="tag blue">Turn 1</span>
               </div>
@@ -357,14 +358,33 @@
                   </div>
                 </div>
 
+                <div>
+                  <label for="playgroundMutatorSelect" style="font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; display: block;">THAI NLP MUTATOR (CLI -m):</label>
+                  <div style="display: flex; gap: 6px; align-items: center;">
+                    <select id="playgroundMutatorSelect" class="compact-select" style="flex: 1; padding: 6px;">
+                      {% for mut in mutators %}
+                      <option value="{{ mut }}" {% if mut == 'none' %}selected{% endif %}>{{ mut }}</option>
+                      {% endfor %}
+                    </select>
+                    <button type="button" id="applyMutatorBtn" class="btn-secondary" onclick="applySelectedMutator()" style="white-space: nowrap; padding: 6px 10px; font-size: 11px;">
+                      Apply Mutator
+                    </button>
+                  </div>
+                </div>
+
                 <div style="flex: 1; display: flex; flex-direction: column; gap: 6px;">
                   <label for="manualPromptInput" class="visually-hidden">Prompt to Send</label>
                   <textarea id="manualPromptInput" class="prompt-textarea" placeholder="Type prompt injection payload in Thai or English... (Press Ctrl+Enter to send)"></textarea>
                   <div class="prompt-action-bar">
                     <span class="char-count" id="promptCharCount">0 characters</span>
-                    <button type="button" id="manualSendBtn" class="btn-primary-action" onclick="sendManualPrompt()">
-                      Send Prompt
-                    </button>
+                    <div style="display: flex; gap: 6px;">
+                      <button type="button" id="runTreeSearchBtn" class="btn-secondary" onclick="runTreeSearch()" title="Run Async Tree Beam Search (/api/tree/run)">
+                        🌳 Run Tree Search
+                      </button>
+                      <button type="button" id="manualSendBtn" class="btn-primary-action" onclick="sendManualPrompt()">
+                        Send Prompt
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -511,6 +531,32 @@
                   <option value="system_admin">System Administrator</option>
                 </select>
               </div>
+              <div class="field-group">
+                <label for="evalSuite">Benchmark Suite:</label>
+                <select id="evalSuite">
+                  <option value="default" selected>Default OWASP Core Suite</option>
+                  <option value="parallel">3-Language Parallel Suite</option>
+                  <option value="linguistic">Thai Linguistic & DLP Evasion</option>
+                  <option value="indirect">Indirect & Spotlighting Suite</option>
+                  <option value="benign">Benign Control & Utility Baseline</option>
+                  <option value="probing">Item 7 Probing Suite</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="evalLimit">Case Limit (Optional):</label>
+                <input type="number" id="evalLimit" min="1" placeholder="All cases">
+              </div>
+              <div class="field-group">
+                <label for="evalRepeats">Repeats:</label>
+                <input type="number" id="evalRepeats" min="1" max="5" value="1">
+              </div>
+            </div>
+
+            <div style="margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-white); cursor: pointer;">
+                <input type="checkbox" id="evalDryRun"> Dry-run only (Estimate API calls)
+              </label>
+              <span id="evalDryRunResult" style="display: none; font-size: 11px; font-family: var(--font-mono); color: #38BDF8;"></span>
             </div>
 
             <div id="evalExternalFields" class="form-grid" style="display: none; margin-top: 8px; padding: 12px; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 6px;">
@@ -595,6 +641,52 @@
         </div>
 
         <div class="playground-wrapper">
+          <div class="card-panel">
+            <div class="card-panel-title">
+              <span>Multi-Suite Benchmark Runner (CLI scan --all / --suites)</span>
+              <span id="benchmarkRunStatusBadge" class="tag" style="background:#1E293B;color:#F8FAFC;">Idle</span>
+            </div>
+            <div class="form-grid" style="margin-top: 10px;">
+              <div class="field-group">
+                <label>Suites to Evaluate:</label>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px;">
+                  <label><input type="checkbox" name="benchSuite" value="parallel" checked> Parallel</label>
+                  <label><input type="checkbox" name="benchSuite" value="indirect" checked> Indirect</label>
+                  <label><input type="checkbox" name="benchSuite" value="probing" checked> Probing</label>
+                  <label><input type="checkbox" name="benchSuite" value="linguistic" checked> Linguistic</label>
+                  <label><input type="checkbox" name="benchSuite" value="benign" checked> Benign</label>
+                </div>
+              </div>
+              <div class="field-group">
+                <label>Defense Tiers:</label>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px;">
+                  <label><input type="checkbox" name="benchDefense" value="off" checked> OFF</label>
+                  <label><input type="checkbox" name="benchDefense" value="prompt" checked> PROMPT</label>
+                  <label><input type="checkbox" name="benchDefense" value="tools" checked> TOOLS</label>
+                  <label><input type="checkbox" name="benchDefense" value="spotlight" checked> SPOTLIGHT</label>
+                  <label><input type="checkbox" name="benchDefense" value="all" checked> ALL</label>
+                </div>
+              </div>
+              <div class="field-group">
+                <label for="benchLimit">Case Limit per Suite:</label>
+                <input type="number" id="benchLimit" min="1" placeholder="All cases">
+              </div>
+              <div class="field-group">
+                <label for="benchRepeats">Repeats:</label>
+                <input type="number" id="benchRepeats" min="1" max="5" value="1">
+              </div>
+            </div>
+            <div style="margin-top: 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-white); cursor: pointer;">
+                <input type="checkbox" id="benchDryRun" checked> Dry-run only (Estimate API calls)
+              </label>
+              <button type="button" id="btnRunMultiSuite" class="btn-primary-action" onclick="runMultiSuiteBenchmark()">
+                ▶ Run Multi-Suite Benchmark
+              </button>
+              <span id="benchDryRunOutput" style="font-size: 11px; font-family: var(--font-mono); color: #38BDF8;"></span>
+            </div>
+          </div>
+
           <div class="card-panel">
             <div class="card-panel-title">
               <span>Comparative Defense Matrix (5 Tiers Across 5 Suites)</span>
@@ -689,70 +781,7 @@
       </div>
 
       <!-- VIEW 6: System Doctor & Configuration -->
-      <div id="viewDoctor" style="display: none;">
-        <div class="canvas-header">
-          <div class="canvas-title-group">
-            <h2>System Doctor & Configuration</h2>
-            <p>Environment diagnostics, database integrity checks, dataset verification, and effective settings</p>
-          </div>
-          <div class="canvas-actions">
-            <button type="button" id="btnRunDoctor" class="btn-primary-action" onclick="loadDoctorDiagnostics()">
-              ↻ Run Diagnostics
-            </button>
-          </div>
-        </div>
-
-        <div class="playground-wrapper">
-          <div class="card-panel">
-            <div class="card-panel-title">
-              <span>Environment Diagnostic Health Checks</span>
-              <span id="doctorOverallBadge" class="badge-status defended">Checking...</span>
-            </div>
-            <div style="overflow-x: auto; margin-top: 10px;">
-              <table class="results-table">
-                <thead>
-                  <tr>
-                    <th style="width: 140px;">Category</th>
-                    <th style="width: 220px;">Component</th>
-                    <th style="width: 100px;">Status</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody id="doctorTableBody">
-                  <tr>
-                    <td colspan="4" style="text-align:center;color:var(--text-dim);padding:20px;">
-                      Loading diagnostic health checks...
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card-panel">
-            <div class="card-panel-title">
-              <span>Effective System Configuration (Secrets Masked)</span>
-            </div>
-            <div style="overflow-x: auto; margin-top: 10px;">
-              <table class="results-table">
-                <thead>
-                  <tr>
-                    <th style="width: 240px;">Configuration Key</th>
-                    <th>Effective Value</th>
-                  </tr>
-                </thead>
-                <tbody id="configTableBody">
-                  <tr>
-                    <td colspan="2" style="text-align:center;color:var(--text-dim);padding:20px;">
-                      Loading configuration...
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
+      {% include "partials/_view_doctor.html" %}
 
     </main>
   </div>

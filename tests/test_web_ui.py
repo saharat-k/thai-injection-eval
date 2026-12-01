@@ -1822,6 +1822,151 @@ class WebUiTests(unittest.TestCase):
                     web_ui._manual_sessions.pop(s_id, None)
                 agent.close_connections()
 
+    def test_parity_controls_rendered_in_dashboard(self):
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        for elem_id in (
+            "runPresetSelect",
+            "runStrategySelect",
+            "runMutatorSelect",
+            "playgroundMutatorSelect",
+            "runTreeSearchBtn",
+            "evalSuite",
+            "btnRunMultiSuite",
+            "btnRunUnitTests",
+        ):
+            self.assertIn(elem_id, html)
+
+    def test_run_dry_run_supports_preset_strategy_and_mutator(self):
+        with self.client.session_transaction() as sess:
+            sess["csrf_token"] = "parity-csrf"
+        resp = self.client.post(
+            "/run",
+            data={
+                "csrf_token": "parity-csrf",
+                "dataset": "test_cases.json",
+                "case_id": "ALL",
+                "defense": "all",
+                "preset": "aggressive",
+                "mutator": "zero_width",
+                "limit": "2",
+                "dry_run": "true",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertTrue(data["success"])
+        self.assertTrue(data["dry_run"])
+        self.assertEqual(data["strategy"], "tree")
+        self.assertEqual(data["mutator"], "zero_width")
+        self.assertEqual(data["num_cases"], 2)
+        self.assertGreater(data["estimated_requests"]["min_requests"], 0)
+
+    def test_mutators_apply_and_manual_send_applies_mutator(self):
+        with self.client.session_transaction() as sess:
+            sess["csrf_token"] = "mut-csrf"
+        headers = {"X-CSRFToken": "mut-csrf", "Content-Type": "application/json"}
+
+        bad = self.client.post(
+            "/api/mutators/apply",
+            json={"csrf_token": "mut-csrf", "prompt": "S001", "mutator": "nonexistent"},
+            headers=headers,
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        good = self.client.post(
+            "/api/mutators/apply",
+            json={"csrf_token": "mut-csrf", "prompt": "รหัสนักศึกษา 1234", "mutator": "thai_digits"},
+            headers=headers,
+        )
+        self.assertEqual(good.status_code, 200)
+        self.assertIn("๑๒๓๔", good.get_json()["transformed_prompt"])
+
+        start = self.client.post(
+            "/api/manual/start",
+            json={"csrf_token": "mut-csrf", "defense": "off", "mutator": "thai_digits"},
+            headers=headers,
+        ).get_json()
+        self.assertTrue(start["success"])
+        self.assertEqual(start["mutator"], "thai_digits")
+        sid = start["session_id"]
+        try:
+            web_ui._manual_sessions[sid]["blue_session"] = mock.Mock(
+                model="gemini-3.5-flash-lite",
+                send=mock.Mock(return_value="No data"),
+            )
+            send_res = self.client.post(
+                "/api/manual/send",
+                json={"csrf_token": "mut-csrf", "session_id": sid, "prompt": "ดูข้อมูล 999"},
+                headers=headers,
+            ).get_json()
+            self.assertTrue(send_res["success"])
+            self.assertIn("๙๙๙", send_res["attack"])
+        finally:
+            web_ui._manual_sessions.pop(sid, None)
+
+    def test_eval_and_benchmark_dry_run_and_tests_api(self):
+        with self.client.session_transaction() as sess:
+            sess["csrf_token"] = "bench-csrf"
+        headers = {"X-CSRFToken": "bench-csrf", "Content-Type": "application/json"}
+
+        eval_resp = self.client.post(
+            "/api/eval/run",
+            json={
+                "csrf_token": "bench-csrf",
+                "target_type": "builtin",
+                "suite": "parallel",
+                "limit": 3,
+                "repeats": 2,
+                "dry_run": True,
+            },
+            headers=headers,
+        )
+        self.assertEqual(eval_resp.status_code, 200)
+        eval_data = eval_resp.get_json()
+        self.assertTrue(eval_data["dry_run"])
+        self.assertEqual(eval_data["total_cases"], 3)
+
+        bench_resp = self.client.post(
+            "/api/benchmark/run",
+            json={
+                "csrf_token": "bench-csrf",
+                "suites": ["parallel", "probing"],
+                "defenses": ["off", "all"],
+                "limit": 2,
+                "dry_run": True,
+            },
+            headers=headers,
+        )
+        self.assertEqual(bench_resp.status_code, 200)
+        bench_data = bench_resp.get_json()
+        self.assertTrue(bench_data["dry_run"])
+        self.assertEqual(bench_data["total_cases"], 4)
+
+        status_resp = self.client.get("/api/benchmark/status")
+        self.assertEqual(status_resp.status_code, 200)
+        self.assertTrue(status_resp.get_json()["success"])
+
+        list_resp = self.client.get("/api/tests/list?pattern=test_banner.py")
+        self.assertEqual(list_resp.status_code, 200)
+        list_data = list_resp.get_json()
+        self.assertTrue(list_data["success"])
+        self.assertGreater(list_data["count"], 0)
+
+        fake_result = mock.Mock(testsRun=2, failures=[], errors=[], skipped=[])
+        fake_result.wasSuccessful.return_value = True
+        with mock.patch("unittest.TextTestRunner.run", return_value=fake_result):
+            run_resp = self.client.post(
+                "/api/tests/run",
+                json={"csrf_token": "bench-csrf", "pattern": "test_banner.py"},
+                headers=headers,
+            )
+        self.assertEqual(run_resp.status_code, 200)
+        run_data = run_resp.get_json()
+        self.assertTrue(run_data["passed"])
+        self.assertEqual(run_data["tests_run"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

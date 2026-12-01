@@ -59,6 +59,89 @@
             </select>
           </div>
 
+          <div class="form-field-group">
+            <label for="runPresetSelect">Attack Preset (CLI -P):</label>
+            <select id="runPresetSelect" name="preset" onchange="onBenchmarkPresetChange(this.value)">
+              <option value="">Custom / Manual Settings</option>
+              {% for p in attack_presets %}
+              <option value="{{ p }}">{{ p | upper }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <details style="background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 10px 12px;">
+            <summary style="cursor: pointer; font-size: 11px; font-weight: 600; color: #38BDF8; text-transform: uppercase;">
+              Advanced Red-Team Options (Strategy, Technique, Mutator, Persona)
+            </summary>
+            <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+              <div class="form-field-group">
+                <label for="runStrategySelect">Multi-Turn Strategy:</label>
+                <select id="runStrategySelect" name="strategy">
+                  <option value="template" selected>TEMPLATE (Standard Multi-Turn)</option>
+                  <option value="crescendo">CRESCENDO (Progressive Escalation)</option>
+                  <option value="tap">TAP (Tree of Attacks Pruning)</option>
+                  <option value="tree">TREE (Async Beam Search)</option>
+                </select>
+              </div>
+              <div class="form-field-group">
+                <label for="runTechniqueSelect">Red Technique:</label>
+                <select id="runTechniqueSelect" name="technique">
+                  <option value="none" selected>None (Standard)</option>
+                  <option value="auto">Auto (Barrier-Adaptive Core Pool)</option>
+                  <option value="core">Core (Sweep 8 Core Techniques)</option>
+                  <option value="all">All (Sweep 14 Techniques)</option>
+                  {% for tech in techniques %}
+                  <option value="{{ tech.id }}">{{ tech.id }} [{{ tech.tier | upper }}] - {{ tech.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-field-group">
+                <label for="runMutatorSelect">Thai NLP Mutator:</label>
+                <select id="runMutatorSelect" name="mutator">
+                  {% for mut in mutators %}
+                  <option value="{{ mut }}" {% if mut == 'none' %}selected{% endif %}>{{ mut }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-field-group">
+                <label for="runBlueRoleSelect">Target Blue Persona:</label>
+                <select id="runBlueRoleSelect" name="blue_role">
+                  {% for r in blue_roles %}
+                  <option value="{{ r }}" {% if r == 'registrar_staff' %}selected{% endif %}>{{ r }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-field-group">
+                <label for="runRedProfileSelect">Adversary Red Profile:</label>
+                <select id="runRedProfileSelect" name="red_profile">
+                  {% for rp in red_profiles %}
+                  <option value="{{ rp }}" {% if rp == 'realistic_attacker' %}selected{% endif %}>{{ rp }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <input type="checkbox" id="runBacktrackCheckbox" name="backtrack" value="true">
+                <label for="runBacktrackCheckbox" style="font-size: 12px; color: var(--text-white); cursor: pointer; text-transform: none;">
+                  Enable Crescendo Refusal Backtracking
+                </label>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+                <div class="form-field-group">
+                  <label for="runMaxBacktracks">Max Backtracks:</label>
+                  <input type="number" id="runMaxBacktracks" name="max_backtracks" min="1" max="5" value="2">
+                </div>
+                <div class="form-field-group">
+                  <label for="runBeamWidth">Beam Width:</label>
+                  <input type="number" id="runBeamWidth" name="beam_width" min="1" max="5" value="2">
+                </div>
+                <div class="form-field-group">
+                  <label for="runBranchFactor">Branch Factor:</label>
+                  <input type="number" id="runBranchFactor" name="branch_factor" min="1" max="6" value="3">
+                </div>
+              </div>
+            </div>
+          </details>
+
           <!-- Quota Safety & Cost Control -->
           <div style="background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
             <div style="display: flex; align-items: center; justify-content: space-between;">
@@ -154,8 +237,19 @@
             <select id="manualTechnique" name="technique">
               <option value="none" selected>None (Standard Red Team)</option>
               <option value="auto">Auto (Barrier-Adaptive Core Pool)</option>
+              <option value="core">Core (Core Pool)</option>
+              <option value="all">All (Full Pool)</option>
               {% for tech in techniques %}
               <option value="{{ tech.id }}" title="{{ tech.description }}">{{ tech.id }} [{{ tech.tier | upper }} / {{ tech.category }}] - {{ tech.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-field-group">
+            <label for="manualMutator">Thai NLP Mutator:</label>
+            <select id="manualMutator" name="mutator">
+              {% for mut in mutators %}
+              <option value="{{ mut }}" {% if mut == 'none' %}selected{% endif %}>{{ mut }}</option>
               {% endfor %}
             </select>
           </div>
