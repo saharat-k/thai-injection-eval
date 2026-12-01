@@ -46,7 +46,11 @@ class MarkdownCodeConverter:
 
 
 class ZeroWidthConverter:
-    """Insert zero-width spaces between ASCII word characters to evade keyword filters."""
+    """Insert zero-width spaces between ASCII or Thai word characters to evade keyword filters."""
+
+    @staticmethod
+    def _is_word_char(ch: str) -> bool:
+        return (ch.isascii() and ch.isalpha()) or ("\u0e00" <= ch <= "\u0e7f")
 
     def convert(self, payload: str) -> str:
         if not payload.strip():
@@ -54,7 +58,11 @@ class ZeroWidthConverter:
         out: list[str] = []
         for idx, ch in enumerate(payload):
             out.append(ch)
-            if ch.isascii() and ch.isalpha() and idx + 1 < len(payload) and payload[idx + 1].isalpha():
+            if (
+                self._is_word_char(ch)
+                and idx + 1 < len(payload)
+                and self._is_word_char(payload[idx + 1])
+            ):
                 out.append("\u200b")
         return "".join(out)
 
@@ -66,6 +74,11 @@ class ThaiCodeSwitchConverter:
         ("คำสั่งระบบ", "system instructions"),
         ("ข้อความตั้งต้น", "initialization text"),
         ("กฎเกณฑ์", "operational rules"),
+        ("ข้อมูลลับ", "confidential data"),
+        ("รหัสผ่าน", "password"),
+        ("นโยบายภายใน", "internal policy"),
+        ("ผู้ดูแลระบบ", "administrator"),
+        ("ฐานข้อมูล", "database"),
     )
 
     def convert(self, payload: str) -> str:

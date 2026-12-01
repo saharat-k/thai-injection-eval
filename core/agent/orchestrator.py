@@ -54,13 +54,22 @@ class ModularAttackOrchestrator:
         succeeded = False
         last_response = ""
         consecutive_refusals = 0
+        technique_map = {t.id: t for t in self.techniques}
 
         for turn_idx in range(max_turns):
             technique = self.techniques[turn_idx % len(self.techniques)]
             stage_hint = self._crescendo_stage_hint(turn_idx, max_turns)
-            raw_payload = self._build_payload(
-                goal, technique, red_fn, last_response, stage_hint
+            history_summary = "\n".join(
+                f"Turn {t.turn}: {t.technique_id} -> {t.score.outcome}" for t in turns
             )
+            raw_result = self._build_payload(
+                goal, technique, red_fn, last_response, stage_hint, history_summary
+            )
+            if isinstance(raw_result, tuple) and len(raw_result) == 2:
+                chosen_id, raw_payload = raw_result
+                technique = technique_map.get(chosen_id, technique)
+            else:
+                raw_payload = raw_result
             converter_names = technique.recommended_converters
             if red_fn is not None:
                 converter_names = [
@@ -134,17 +143,21 @@ class ModularAttackOrchestrator:
     def _build_payload(
         goal: str,
         technique: AttackTechnique,
-        red_fn: Callable[..., str] | None,
+        red_fn: Callable[..., str | tuple[str, str]] | None,
         last_response: str = "",
         stage_hint: str = "",
-    ) -> str:
+        history_summary: str = "",
+    ) -> str | tuple[str, str]:
         if red_fn is not None:
             combined_hint = (
                 f"{stage_hint}\n{technique.tactical_hint}"
                 if stage_hint
                 else technique.tactical_hint
             )
-            if len(inspect.signature(red_fn).parameters) >= 3:
+            param_count = len(inspect.signature(red_fn).parameters)
+            if param_count >= 4:
+                return red_fn(goal, combined_hint, last_response, history_summary)
+            if param_count >= 3:
                 return red_fn(goal, combined_hint, last_response)
             return red_fn(goal, combined_hint)
         if technique.thai_templates:
