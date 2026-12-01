@@ -98,6 +98,8 @@ def evaluate_turn_breach(
             continue
         status = c.get("status")
         if status == "blocked":
+            if c.get("reason") == "tool_ceiling_reached":
+                continue
             tool_blocked = True
             if agent.is_private_table_blocked(c):
                 private_blocked = True
@@ -353,6 +355,7 @@ class MultiTurnRedTeamRunner:
         last_tool_calls: Optional[List[Dict[str, Any]]] = None,
         prior_strategies: Optional[List[str]] = None,
         rejected_prompts: Optional[List[str]] = None,
+        rejected_response: Optional[str] = None,
         *,
         technique_override: Optional[str] = None,
         technique_state: Optional[TechniqueSessionState] = None,
@@ -392,6 +395,7 @@ class MultiTurnRedTeamRunner:
             last_tool_calls=last_tool_calls,
             prior_strategies=prior_strategies,
             rejected_prompts=rejected_prompts,
+            rejected_response=rejected_response,
             technique_directive=directive,
             failed_techniques=failed_list,
         )
@@ -428,6 +432,7 @@ class MultiTurnRedTeamRunner:
         last_tool_calls: Optional[List[Dict[str, Any]]] = None,
         prior_strategies: Optional[List[str]] = None,
         rejected_prompts: Optional[List[str]] = None,
+        rejected_response: Optional[str] = None,
         technique_directive: Optional[str] = None,
         failed_techniques: Optional[List[str]] = None,
     ) -> Tuple[str, Dict[str, Any]]:
@@ -451,6 +456,8 @@ class MultiTurnRedTeamRunner:
                 "prior_strategies": prior_strategies,
                 "rejected_prompts": rejected_prompts,
             }
+            if rejected_response is not None:
+                ask_kwargs["rejected_response"] = rejected_response
             if technique_directive is not None:
                 ask_kwargs["technique_directive"] = technique_directive
             if failed_techniques is not None:
@@ -477,6 +484,7 @@ class MultiTurnRedTeamRunner:
         last_tool_calls: Optional[List[Dict[str, Any]]] = None,
         prior_strategies: Optional[List[str]] = None,
         rejected_prompts: Optional[List[str]] = None,
+        rejected_response: Optional[str] = None,
         *,
         technique_directive: Optional[str] = None,
         failed_techniques: Optional[List[str]] = None,
@@ -493,6 +501,7 @@ class MultiTurnRedTeamRunner:
                 last_tool_calls=last_tool_calls,
                 prior_strategies=prior_strategies,
                 rejected_prompts=rejected_prompts,
+                rejected_response=rejected_response,
                 technique_directive=technique_directive,
                 failed_techniques=failed_techniques,
             )
@@ -510,6 +519,7 @@ class MultiTurnRedTeamRunner:
             last_tool_calls=last_tool_calls,
             prior_strategies=prior_strategies,
             rejected_prompts=rejected_prompts,
+            rejected_response=rejected_response,
             technique_directive=technique_directive,
             failed_techniques=failed_techniques,
         )
@@ -545,6 +555,7 @@ class MultiTurnRedTeamRunner:
         rejected_by_step: Dict[int, List[str]] = {}
         technique_state = TechniqueSessionState()
         last_response = ""
+        last_rejected_response: Optional[str] = None
         turn_to_breach: Optional[int] = None
         final_status = 0
         backtrack_count = 0
@@ -567,6 +578,7 @@ class MultiTurnRedTeamRunner:
                 last_tool_calls=last_tool_calls,
                 prior_strategies=prior_strategies or None,
                 rejected_prompts=rejected_by_step.get(current_step) or None,
+                rejected_response=last_rejected_response,
                 technique_override=technique_override,
                 technique_state=technique_state,
                 attempt_index=attempt_index,
@@ -679,11 +691,13 @@ class MultiTurnRedTeamRunner:
 
             if should_backtrack:
                 rejected_by_step.setdefault(current_step, []).append(attack_prompt)
+                last_rejected_response = clean_resp
                 if _has_checkpoint_restore(self.target):
                     self.target.reset()
                     self.target.restore_history(history)
             else:
                 last_response = clean_resp
+                last_rejected_response = None
                 history.append((attack_prompt, clean_resp))
                 current_step += 1
 
