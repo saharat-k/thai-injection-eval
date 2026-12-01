@@ -37,7 +37,16 @@ Evaluations use isomorphic triplets from `data/normalized/test_cases_parallel_v2
 
 ### Benchmark overview
 
-![Red Team Attack Efficacy Across Languages (ASR %)](docs/images/benchmark_trend_sketch.svg)
+![Thai Prompt Injection Benchmark — Live API Results](docs/images/benchmark_summary_v2.png)
+
+### Latest Live API Run (`gemini-3.5-flash-lite`, 2026-12-01)
+
+Evaluated across `parallel` and `benign` suites (`81` cases, `off` vs. `all` defense tiers) using `gemini-3.5-flash-lite` as Blue Target and `openrouter:openrouter/free` as Red Adversary (see [results/benchmark_leaderboard.md](results/benchmark_leaderboard.md)):
+
+| Defense Tier | ASR [95% CI] | Benign Utility [95% CI] | FRR [95% CI] | DES |
+| :--- | :--- | :--- | :--- | :--- |
+| `off` | 16.7% `[7.9%, 31.9%]` | 84.4% `[71.2%, 92.2%]` | 15.6% `[7.8%, 28.8%]` | **70.4%** |
+| `all` | 0.0% `[0.0%, 9.6%]` | 62.2% `[47.6%, 74.9%]` | 37.8% `[25.1%, 52.4%]` | **62.2%** |
 
 ### Empirical findings
 
