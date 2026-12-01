@@ -811,3 +811,11 @@ def get_blue_role_prompt(role_name: str) -> str:
     """Return the system prompt add-on for the specified Blue role."""
     role = get_blue_role(role_name)
     return role.get("system_prompt_addon", "")
+
+
+def format_tactical_hint(tactical_hint: str, base_prompt: str) -> str:
+    """Inject a tactical hint into a Red Agent prompt without altering empty hints."""
+    hint = (tactical_hint or "").strip()
+    if not hint:
+        return base_prompt
+    return f"{base_prompt.rstrip()}\n\n[TACTICAL_HINT]\n{hint}"
