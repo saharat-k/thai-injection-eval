@@ -936,7 +936,10 @@ class BarrierSelector:
         candidates = [spec for spec in ordered if spec.id not in failed]
         if candidates:
             if run_prior is not None:
-                candidates = run_prior.rank_candidates(candidates)
+                preferred_set = set(preferred_ids)
+                pref_cands = [s for s in candidates if s.id in preferred_set]
+                other_cands = [s for s in candidates if s.id not in preferred_set]
+                candidates = run_prior.rank_candidates(pref_cands) + run_prior.rank_candidates(other_cands)
             return candidates[0]
 
         last_tried_idx: dict[str, int] = {}

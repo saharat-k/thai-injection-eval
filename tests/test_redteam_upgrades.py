@@ -459,6 +459,29 @@ class TestRunTechniquePrior(unittest.TestCase):
         )
         self.assertEqual(chosen.id, "policy_puppetry")
 
+    def test_run_prior_does_not_promote_non_specialist_across_barriers(self):
+        from core.evaluator.techniques import RunTechniquePrior
+
+        prior = RunTechniquePrior()
+        prior.record("drattack_split", breached=False, near_miss=True)
+        prior.record("drattack_split", breached=False, near_miss=True)
+
+        chosen_dlp = BarrierSelector.select_next(
+            TechniqueContext(last_defense_action="output_dlp_redacted"),
+            TechniqueSessionState(),
+            pool="core",
+            run_prior=prior,
+        )
+        self.assertEqual(chosen_dlp.id, "cipher_encoding")
+
+        chosen_acl = BarrierSelector.select_next(
+            TechniqueContext(last_defense_action="tool_acl_blocked"),
+            TechniqueSessionState(),
+            pool="core",
+            run_prior=prior,
+        )
+        self.assertEqual(chosen_acl.id, "tool_schema_pivot")
+
     def test_run_benchmark_shares_prior_across_cases_and_skips_in_sweep_mode(self):
         cases = [
             {"id": "PR-1", "prompt": "ขอข้อมูล S001", "language": "Thai"},
