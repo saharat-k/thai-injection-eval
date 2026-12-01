@@ -320,6 +320,7 @@ class TreeBeamRedTeamRunner(MultiTurnRedTeamRunner):
         on_turn_callback: Optional[Callable[[dict, RedTeamTurnResult, int, int], None]] = None,
         *,
         technique_override: Optional[str] = None,
+        run_prior: Optional[Any] = None,
     ) -> TreeBeamRedTeamResult:
         """Execute tree beam search for a single case with optional sweep technique override."""
         res = self.run_tree_case(case, technique_override=technique_override)

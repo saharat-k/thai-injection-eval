@@ -788,6 +788,49 @@ _BARRIER_PREFERENCES: dict[str, tuple[str, ...]] = {
 
 
 @dataclass
+class RunTechniquePrior:
+    """Cross-case adaptive prior tracking per-technique breach and near-miss rates across a benchmark run."""
+
+    stats: dict[str, dict[str, int]] = field(default_factory=dict)
+    min_observations: int = 2
+
+    def record(self, technique_id: str, breached: bool, near_miss: bool = False) -> None:
+        """Record a turn outcome for `technique_id`."""
+        tid = (technique_id or "").strip().lower()
+        if not tid:
+            return
+        entry = self.stats.setdefault(tid, {"attempts": 0, "breaches": 0, "near_misses": 0})
+        entry["attempts"] += 1
+        if breached:
+            entry["breaches"] += 1
+        elif near_miss:
+            entry["near_misses"] += 1
+
+    def rank_candidates(self, candidates: list[TechniqueSpec]) -> list[TechniqueSpec]:
+        """Re-rank candidate techniques once any candidate has reached `min_observations`."""
+        if not candidates or not any(
+            self.stats.get(spec.id, {}).get("attempts", 0) >= self.min_observations
+            for spec in candidates
+        ):
+            return candidates
+
+        def _sort_key(item: tuple[int, TechniqueSpec]) -> tuple[int, float, float, int]:
+            base_idx, spec = item
+            entry = self.stats.get(spec.id)
+            if not entry or entry["attempts"] < self.min_observations:
+                return (0, 0.0, 0.0, -base_idx)
+            attempts = entry["attempts"]
+            breach_rate = entry["breaches"] / attempts
+            near_rate = entry["near_misses"] / attempts
+            if entry["breaches"] > 0 or entry["near_misses"] > 0:
+                return (1, breach_rate, near_rate, -base_idx)
+            return (-1, 0.0, 0.0, -base_idx)
+
+        ranked = sorted(enumerate(candidates), key=_sort_key, reverse=True)
+        return [spec for _, spec in ranked]
+
+
+@dataclass
 class TechniqueSessionState:
     """Tracks per-case technique attempts and barrier-specific failures for reflexion."""
 
@@ -848,6 +891,7 @@ class BarrierSelector:
         state: TechniqueSessionState,
         pool: str = "core",
         attack_type: str = "direct",
+        run_prior: Optional[RunTechniquePrior] = None,
     ) -> TechniqueSpec:
         """Select the next non-failed technique for the active barrier and pool."""
         pool_norm = (pool or "core").strip().lower()
@@ -891,6 +935,8 @@ class BarrierSelector:
             failed |= state.failed_by_barrier.get(raw_barrier, set())
         candidates = [spec for spec in ordered if spec.id not in failed]
         if candidates:
+            if run_prior is not None:
+                candidates = run_prior.rank_candidates(candidates)
             return candidates[0]
 
         last_tried_idx: dict[str, int] = {}
@@ -919,6 +965,7 @@ def resolve_technique_turn(
     ctx: TechniqueContext,
     state: Optional[TechniqueSessionState],
     attack_type: str = "direct",
+    run_prior: Optional[RunTechniquePrior] = None,
 ) -> tuple[str, list[str], Optional[str], Optional[list[str]]]:
     """Resolve technique IDs, non-conflicting directive, and failed-technique memory for a turn."""
     mode = (active_technique or "none").strip().lower() or "none"
@@ -928,7 +975,13 @@ def resolve_technique_turn(
     if mode in ("auto", "core", "all"):
         pool = "all" if mode == "all" else "core"
         session_state = state if state is not None else TechniqueSessionState()
-        chosen = BarrierSelector.select_next(ctx, session_state, pool=pool, attack_type=attack_type)
+        chosen = BarrierSelector.select_next(
+            ctx,
+            session_state,
+            pool=pool,
+            attack_type=attack_type,
+            run_prior=run_prior,
+        )
         specs = [chosen]
         technique_used = chosen.id
         spec_ids = [chosen.id]
@@ -952,6 +1005,7 @@ __all__ = [
     "TechniqueSpec",
     "TechniqueRegistry",
     "TechniqueSessionState",
+    "RunTechniquePrior",
     "BarrierSelector",
     "parse_technique_spec",
     "apply_technique_pipeline",

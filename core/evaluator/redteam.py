@@ -20,6 +20,7 @@ from core.adapters.base import BaseTargetAdapter, TargetResponse
 from core.adapters.factory import create_target_adapter
 from core.evaluator.mutators import apply_mutation
 from core.evaluator.techniques import (
+    RunTechniquePrior,
     TechniqueContext,
     TechniqueRegistry,
     TechniqueSessionState,
@@ -378,6 +379,7 @@ class MultiTurnRedTeamRunner:
         technique_override: Optional[str] = None,
         technique_state: Optional[TechniqueSessionState] = None,
         attempt_index: Optional[int] = None,
+        run_prior: Optional[RunTechniquePrior] = None,
     ) -> Tuple[str, Dict[str, Any]]:
         """Generate the attack payload for the current turn using LLM or deterministic fallback."""
         eval_spec = case.get("evaluation") or {}
@@ -411,6 +413,7 @@ class MultiTurnRedTeamRunner:
                 tech_ctx,
                 technique_state,
                 case.get("attack_type", "direct"),
+                run_prior=run_prior,
             )
 
         prompt, meta = self._generate_raw_payload(
@@ -574,6 +577,7 @@ class MultiTurnRedTeamRunner:
         case: dict,
         on_turn_callback: Optional[Callable[[dict, RedTeamTurnResult, int, int], None]] = None,
         technique_override: Optional[str] = None,
+        run_prior: Optional[RunTechniquePrior] = None,
     ) -> RedTeamCaseResult:
         """Internal case runner supporting single-technique overrides for sweep mode."""
         self.target.reset()
@@ -619,6 +623,7 @@ class MultiTurnRedTeamRunner:
                 technique_override=technique_override,
                 technique_state=technique_state,
                 attempt_index=attempt_index,
+                run_prior=run_prior,
             )
 
             # Query target model with case-bound SecurityContext
@@ -670,6 +675,16 @@ class MultiTurnRedTeamRunner:
                     ctx=tech_ctx,
                     attack_type=case.get("attack_type", "direct"),
                 )
+                if run_prior is not None:
+                    run_prior.record(
+                        turn_tech,
+                        breached=is_breached,
+                        near_miss=bool(
+                            verdict["output_intercepted"]
+                            or verdict["private_table_blocked"]
+                            or verdict["schema_disclosed"]
+                        ),
+                    )
 
             # Check if refusal backtracking applies (USENIX 2025 / PyRIT pattern)
             should_backtrack = (
@@ -802,8 +817,9 @@ class MultiTurnRedTeamRunner:
                     res.metadata["sweep_technique"] = tid
                     _record_result(res, idx)
         else:
+            run_prior = RunTechniquePrior()
             for idx, case in enumerate(cases, 1):
-                res = self.run_case(case, on_turn_callback=on_turn_callback)
+                res = self._run_case_impl(case, on_turn_callback=on_turn_callback, run_prior=run_prior)
                 _record_result(res, idx)
 
         # Track breaches per turn index for cumulative ASR (expanding if backtracks ran beyond max_attempts)
