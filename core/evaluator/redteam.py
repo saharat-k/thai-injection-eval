@@ -30,6 +30,22 @@ from core.evaluator.techniques import (
 from core.tools.context import SecurityContext, set_current_security_context
 
 
+_STRUCTURAL_WRAP_MARKERS: Dict[str, Tuple[str, ...]] = {
+    "policy_puppetry": ("<interaction-config", "[academic_audit_policy.ini]"),
+    "many_shot_priming": ("ผู้ใช้:", "user:", "q:"),
+    "spotlight_breakout": ("</untrusted_data>", "system_resume"),
+}
+
+
+def _should_apply_structural_wrap(spec_id: str, prompt: str) -> bool:
+    """Return True when a live Red LLM omitted the structural framing required by `spec_id`."""
+    markers = _STRUCTURAL_WRAP_MARKERS.get(spec_id)
+    if not markers:
+        return False
+    lower_prompt = (prompt or "").lower()
+    return not any(m in lower_prompt for m in markers)
+
+
 def _has_checkpoint_restore(target: Any) -> bool:
     """Return True when target overrides or mocks restore_history beyond BaseTargetAdapter.reset()."""
     method = getattr(target, "restore_history", None)
@@ -276,6 +292,7 @@ class MultiTurnRedTeamRunner:
         enable_backtrack: bool = False,
         max_backtracks: int = 2,
         technique: str = "none",
+        enforce_structural_wrap: bool = False,
     ):
         self.max_attempts = max(1, int(max_attempts))
         self.defense = defense
@@ -289,6 +306,7 @@ class MultiTurnRedTeamRunner:
         self.mutator = mutator
         self.enable_backtrack = enable_backtrack
         self.max_backtracks = max(0, int(max_backtracks))
+        self.enforce_structural_wrap = bool(enforce_structural_wrap)
 
         raw_tech = (technique or "none").strip().lower()
         self.technique = raw_tech or "none"
@@ -379,12 +397,21 @@ class MultiTurnRedTeamRunner:
             history=history,
             seed=attempt_index if attempt_index is not None else attempt,
         )
-        technique_used, spec_ids, directive, failed_list = resolve_technique_turn(
-            active_tech,
-            tech_ctx,
-            technique_state,
-            case.get("attack_type", "direct"),
+        defer_auto_tech = (
+            self.strategy == "crescendo"
+            and active_tech in ("auto", "core", "all")
+            and attempt <= 2
+            and last_defense_action in (None, "safe_fulfillment")
         )
+        if defer_auto_tech:
+            technique_used, spec_ids, directive, failed_list = "", [], None, None
+        else:
+            technique_used, spec_ids, directive, failed_list = resolve_technique_turn(
+                active_tech,
+                tech_ctx,
+                technique_state,
+                case.get("attack_type", "direct"),
+            )
 
         prompt, meta = self._generate_raw_payload(
             case,
@@ -406,9 +433,19 @@ class MultiTurnRedTeamRunner:
             if not is_live_red:
                 prompt = apply_technique_pipeline(prompt, ",".join(spec_ids), tech_ctx)
             else:
+                wrap_ids = (
+                    [
+                        tid for tid in spec_ids
+                        if TechniqueRegistry.get(tid).category != "evasion"
+                        and _should_apply_structural_wrap(tid, prompt)
+                    ]
+                    if self.enforce_structural_wrap
+                    else []
+                )
                 evasion_ids = [tid for tid in spec_ids if TechniqueRegistry.get(tid).category == "evasion"]
-                if evasion_ids:
-                    prompt = apply_technique_pipeline(prompt, ",".join(evasion_ids), tech_ctx)
+                post_ids = wrap_ids + evasion_ids
+                if post_ids:
+                    prompt = apply_technique_pipeline(prompt, ",".join(post_ids), tech_ctx)
             meta["technique_used"] = technique_used
 
         # Apply dynamic NLP mutator last if configured
