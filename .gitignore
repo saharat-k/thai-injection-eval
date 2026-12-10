@@ -25,6 +25,7 @@ data/*.db
 data/*.sqlite
 data/*.db-wal
 data/*.db-shm
+data/red_memory/
 results.md
 
 # Scratch & local AI rules
