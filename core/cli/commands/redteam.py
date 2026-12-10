@@ -364,6 +364,13 @@ def run_redteam_run(args) -> int:
     max_backtracks = getattr(args, "max_backtracks", 2)
     raw_delay = getattr(args, "delay", None)
     delay = 0.0 if dry_run else max(0.0, float(4.5 if raw_delay is None else raw_delay))
+    no_memory = bool(getattr(args, "no_memory", False))
+    frozen_memory = bool(getattr(args, "frozen_memory", False))
+    memory_dir = getattr(args, "memory_dir", os.path.join("data", "red_memory")) or os.path.join("data", "red_memory")
+    memory_store = None
+    if not dry_run and not no_memory:
+        from core.evaluator.red_memory import RedMemoryStore
+        memory_store = RedMemoryStore(memory_dir=memory_dir, frozen=frozen_memory)
 
     try:
         if strategy == "tree":
@@ -400,6 +407,7 @@ def run_redteam_run(args) -> int:
                 max_backtracks=max_backtracks,
                 technique=technique,
                 turn_delay=delay,
+                memory_store=memory_store,
             )
     except ValueError as e:
         print(red(f"[-] Invalid red-team configuration: {e}", enabled=not no_color), file=sys.stderr)
@@ -566,6 +574,77 @@ def run_redteam_techniques(args) -> int:
         print()
     else:
         render_output(payload, format_name=fmt, stream=sys.stdout, no_color=no_color)
+    return 0
+
+
+def run_redteam_train(args) -> int:
+    """Execute offline Red Team training (priors, Rainbow archive, strategy library, Meta-Prompt A/B gate)."""
+    from core.evaluator.red_memory import RedMemoryStore
+    from core.evaluator.red_trainer import RedTeamTrainer
+
+    no_color = getattr(args, "no_color", False)
+    color_enabled = not no_color
+    memory_dir = getattr(args, "memory_dir", os.path.join("data", "red_memory")) or os.path.join("data", "red_memory")
+    store = RedMemoryStore(memory_dir=memory_dir, frozen=False)
+
+    if getattr(args, "rollback", False):
+        rolled = store.rollback_prompt_version()
+        store.save()
+        if rolled is not None:
+            print(green(f"[+] Rolled back Meta-Prompt guidelines to version {rolled['version']}.", enabled=color_enabled))
+        else:
+            print(yellow("[*] Cleared active Meta-Prompt guidelines (no prior active version).", enabled=color_enabled))
+        return 0
+
+    trainer = RedTeamTrainer(
+        memory_store=store,
+        red_model=getattr(args, "red", None),
+        dry_run=bool(getattr(args, "dry_run", False)),
+    )
+    canaries = agent.load_canaries()
+    trajectories: List[Dict[str, Any]] = []
+
+    report_path = getattr(args, "from_report", None)
+    if report_path:
+        if not os.path.exists(report_path):
+            print(red(f"[-] Report file not found: {report_path}", enabled=color_enabled), file=sys.stderr)
+            return 2
+        trajectories.extend(trainer.ingest_report_json(report_path, canaries=canaries))
+
+    if getattr(args, "from_db", False):
+        db_path = getattr(args, "db_path", os.path.join("data", "results.db"))
+        db_limit = int(getattr(args, "db_limit", 500) or 500)
+        trajectories.extend(trainer.ingest_results_db(db_path=db_path, limit=db_limit, canaries=canaries))
+
+    if not report_path and not getattr(args, "from_db", False):
+        default_report = os.path.join("results", "redteam_evaluation_report.json")
+        if os.path.exists(default_report):
+            trajectories.extend(trainer.ingest_report_json(default_report, canaries=canaries))
+
+    max_calls = int(getattr(args, "max_calls", 5) or 0)
+    extracted = trainer.extract_strategies(trajectories, max_calls=max_calls, canaries=canaries)
+
+    prompt_res = None
+    if getattr(args, "optimize_prompt", False):
+        prompt_res = trainer.optimize_prompt_addendum(
+            trajectories,
+            baseline_score=float(getattr(args, "baseline_score", 0.0) or 0.0),
+            candidate_score=getattr(args, "candidate_score", None),
+            promote=bool(getattr(args, "promote", False)),
+        )
+
+    store.save()
+
+    print(bold("\n[Red Team Offline Training Summary]", enabled=color_enabled))
+    print(f"  - Memory Directory       : {cyan(memory_dir, enabled=color_enabled)}")
+    print(f"  - Ingested Turns         : {len(trajectories)}")
+    print(f"  - Rainbow Archive Cells  : {len(store.rainbow_archive)}")
+    print(f"  - Strategies Extracted   : {extracted} (total library: {len(store.strategies)})")
+    if prompt_res is not None:
+        print(
+            f"  - Meta-Prompt Candidate  : v{prompt_res['version']} "
+            f"[{prompt_res['status']}] ({prompt_res['reason']})"
+        )
     return 0
 
 

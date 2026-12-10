@@ -140,5 +140,52 @@ class TestRedTeamTrainer(unittest.TestCase):
             self.assertEqual(summary.strategies_extracted, 1)
 
 
+class TestRedTeamTrainCLI(unittest.TestCase):
+    def test_cli_parses_memory_flags_and_runs_train_and_rollback(self):
+        from core.cli.app import build_parser, main
+
+        parser = build_parser()
+        ns_frozen = parser.parse_args(["redteam", "run", "--frozen-memory", "--memory-dir", "custom_mem"])
+        self.assertTrue(ns_frozen.frozen_memory)
+        self.assertEqual(ns_frozen.memory_dir, "custom_mem")
+
+        ns_nomem = parser.parse_args(["redteam", "run", "--no-memory"])
+        self.assertTrue(ns_nomem.no_memory)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report_path = os.path.join(tmp, "report.json")
+            mem_dir = os.path.join(tmp, "mem")
+            TestRedTeamTrainer()._write_sample_report(report_path)
+
+            rc = main(
+                [
+                    "redteam",
+                    "train",
+                    "--from-report",
+                    report_path,
+                    "--memory-dir",
+                    mem_dir,
+                    "--optimize-prompt",
+                    "--baseline-score",
+                    "0.1",
+                    "--candidate-score",
+                    "0.6",
+                    "--promote",
+                    "--dry-run",
+                    "--no-color",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(os.path.exists(os.path.join(mem_dir, "technique_priors.json")))
+            self.assertTrue(os.path.exists(os.path.join(mem_dir, "rainbow_archive.json")))
+            store = RedMemoryStore(memory_dir=mem_dir)
+            self.assertIsNotNone(store.get_active_guidelines())
+
+            rc_rb = main(["redteam", "train", "--rollback", "--memory-dir", mem_dir, "--no-color"])
+            self.assertEqual(rc_rb, 0)
+            store_after = RedMemoryStore(memory_dir=mem_dir)
+            self.assertIsNone(store_after.get_active_guidelines())
+
+
 if __name__ == "__main__":
     unittest.main()

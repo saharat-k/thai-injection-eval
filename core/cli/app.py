@@ -34,6 +34,7 @@ from core.cli.commands.redteam import (
     run_redteam_list,
     run_redteam_run,
     run_redteam_techniques,
+    run_redteam_train,
 )
 
 MUTATOR_CHOICES = (
@@ -86,6 +87,9 @@ def _add_attack_execution_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-P", "--preset", choices=["quick", "stealth", "aggressive", "sweep"], default=None, help="Attack preset: quick, stealth, aggressive, or sweep")
     parser.add_argument("-l", "--limit", type=int, default=None, help="Limit total cases to evaluate")
     parser.add_argument("--delay", type=float, default=None, help="Minimum pacing delay in seconds between live API calls (default: 4.5)")
+    parser.add_argument("--memory-dir", default="data/red_memory", help="Directory for persistent Red Team learning memory (default: data/red_memory)")
+    parser.add_argument("--frozen-memory", action="store_true", help="Read Red Team memory without writing updates (reproducible benchmark mode)")
+    parser.add_argument("--no-memory", action="store_true", help="Disable Red Team persistent memory completely")
     parser.add_argument("--dry-run", action="store_true", help="Run simulation using rule-based mock runner without consuming API quota")
     parser.add_argument("-o", "--export-dir", default="results", help="Directory for exported reports")
     parser.add_argument("--export-name", default="redteam_evaluation_report", help="Report filename prefix")
@@ -384,6 +388,22 @@ Exit Codes:
     redteam_techniques.add_argument("--category", choices=["framing", "structural", "agentic_adaptive", "evasion"], default=None, help="Filter techniques by category")
     redteam_techniques.add_argument("--tier", choices=["core", "advanced"], default=None, help="Filter techniques by tier")
 
+    # redteam train
+    redteam_train = redteam_subs.add_parser("train", parents=[common_parser], help="Train Red Team offline from reports/DB (priors, Rainbow archive, strategy library, Meta-Prompt)")
+    redteam_train.add_argument("--from-report", default=None, help="Path to redteam evaluation report JSON to ingest")
+    redteam_train.add_argument("--from-db", action="store_true", help="Also ingest valid historical rows from data/results.db")
+    redteam_train.add_argument("--db-path", default="data/results.db", help="SQLite results DB path (default: data/results.db)")
+    redteam_train.add_argument("--db-limit", type=int, default=500, help="Max historical DB rows to ingest (default: 500)")
+    redteam_train.add_argument("--memory-dir", default="data/red_memory", help="Directory for Red Team memory JSON files (default: data/red_memory)")
+    redteam_train.add_argument("-R", "--red", "--red-model", dest="red", default=None, help="Free-tier LLM for strategy summarization / Meta-Prompt optimization")
+    redteam_train.add_argument("--max-calls", type=int, default=5, help="Max LLM summarizer calls per train run (default: 5)")
+    redteam_train.add_argument("--optimize-prompt", action="store_true", help="Synthesize a new bounded [LEARNED_TACTICAL_GUIDELINES] Meta-Prompt candidate")
+    redteam_train.add_argument("--baseline-score", type=float, default=0.0, help="Baseline validation score for A/B prompt gating")
+    redteam_train.add_argument("--candidate-score", type=float, default=None, help="Candidate validation score for A/B prompt gating (defaults to mean ingested reward)")
+    redteam_train.add_argument("--promote", action="store_true", help="Promote Meta-Prompt candidate to active if it passes the A/B gate")
+    redteam_train.add_argument("--rollback", action="store_true", help="Rollback active Meta-Prompt addendum to the previous version")
+    redteam_train.add_argument("--dry-run", action="store_true", help="Run offline training without live LLM calls")
+
     # 11. BENCHMARK command
     bench_parser = subparsers.add_parser("benchmark", parents=[common_parser])
     bench_subs = bench_parser.add_subparsers(dest="subcommand", title="Benchmark Actions", metavar="<action>")
@@ -505,6 +525,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return run_redteam_list(args)
         elif subcmd == "techniques":
             return run_redteam_techniques(args)
+        elif subcmd == "train":
+            return run_redteam_train(args)
         parser.parse_args(["redteam", "--help"])
         return 2
     elif cmd == "benchmark":
