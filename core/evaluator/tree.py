@@ -284,6 +284,7 @@ class TreeBeamRedTeamRunner(MultiTurnRedTeamRunner):
         pacing_delay: float = 0.5,
         max_workers: int = 3,
         technique: str = "none",
+        memory_store: Optional[Any] = None,
     ):
         super().__init__(
             target_adapter=target_adapter,
@@ -298,6 +299,7 @@ class TreeBeamRedTeamRunner(MultiTurnRedTeamRunner):
             strategy=strategy,
             mutator=mutator,
             technique=technique,
+            memory_store=memory_store,
         )
         self.beam_width = max(1, int(beam_width))
         self.branch_factor = max(1, int(branch_factor))
@@ -448,6 +450,18 @@ class TreeBeamRedTeamRunner(MultiTurnRedTeamRunner):
                         combined_ids.append(tid)
                 combined_specs = [TechniqueRegistry.get(tid) for tid in combined_ids]
                 live_directive = build_live_technique_directive(combined_specs, tech_ctx)
+                ask_extra: Dict[str, Any] = {}
+                if self.memory_store is not None:
+                    mem_hint = self.memory_store.build_memory_guidance(
+                        defense=self.defense,
+                        language=case.get("language", "Thai"),
+                        barrier=refusal_reason or "none",
+                    )
+                    if mem_hint:
+                        ask_extra["memory_guidance"] = mem_hint
+                    learned_gl = self.memory_store.get_active_guidelines()
+                    if learned_gl:
+                        ask_extra["learned_guidelines"] = learned_gl
                 prompt, meta = agent.ask_red(
                     case,
                     history,
@@ -462,6 +476,7 @@ class TreeBeamRedTeamRunner(MultiTurnRedTeamRunner):
                     prior_strategies=prior_strategies or None,
                     technique_directive=live_directive,
                     failed_techniques=failed_techniques,
+                    **ask_extra,
                 )
                 meta = dict(meta or {})
                 meta["branch_idx"] = str(branch_idx)

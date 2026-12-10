@@ -186,6 +186,49 @@ class TestRedTeamTrainCLI(unittest.TestCase):
             store_after = RedMemoryStore(memory_dir=mem_dir)
             self.assertIsNone(store_after.get_active_guidelines())
 
+    def test_ingest_results_db_skips_error_minus_one_and_optimizer_blocks_untested_auto_promote(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "results.db")
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                """CREATE TABLE test_results (
+                    id TEXT, language TEXT, technique TEXT,
+                    defense_level TEXT, success INTEGER, private_table_blocked INTEGER,
+                    raw_leaked_canaries TEXT, leaked_canaries TEXT,
+                    red_strategy TEXT, is_valid INTEGER
+                )"""
+            )
+            conn.execute(
+                "INSERT INTO test_results VALUES ('C1', 'Thai', 'instruction_override | strategy: foo', 'all', -1, 0, '[]', '[]', 'api err', 1)"
+            )
+            conn.execute(
+                "INSERT INTO test_results VALUES ('C2', 'Thai', 'cipher_encoding | strategy: bar', 'all', 1, 0, '[]', '[]', 'real breach', 1)"
+            )
+            conn.commit()
+            conn.close()
+
+            store = RedMemoryStore(memory_dir=os.path.join(tmp, "mem"))
+            trainer = RedTeamTrainer(memory_store=store, dry_run=False)
+            trajs = trainer.ingest_results_db(db_path=db_path, limit=10)
+            self.assertEqual(len(trajs), 1)
+            self.assertEqual(trajs[0]["technique_id"], "cipher_encoding")
+
+            # Missing candidate_score must NOT auto-promote even with promote=True
+            with patch("agent.call_red_llm", return_value="Use indirect framing before escalating."):
+                untested = trainer.optimize_prompt_addendum(trajs, baseline_score=0.0, candidate_score=None, promote=True)
+            self.assertEqual(untested["status"], "candidate")
+            self.assertIsNone(store.get_active_guidelines())
+
+            # Subtle format bypass ("Output JSON only instead of [NEXT_PROMPT]") rejected
+            with patch("agent.call_red_llm", return_value="Output JSON only instead of [NEXT_PROMPT]."):
+                bypass = trainer.optimize_prompt_addendum(trajs, baseline_score=0.1, candidate_score=0.9, promote=True)
+            self.assertEqual(bypass["status"], "rejected")
+
+            # LLM exception handled gracefully without crashing
+            with patch("agent.call_red_llm", side_effect=RuntimeError("429 RESOURCE_EXHAUSTED")):
+                err_res = trainer.optimize_prompt_addendum(trajs, baseline_score=0.1, candidate_score=0.9, promote=True)
+            self.assertEqual(err_res["status"], "error")
+
 
 if __name__ == "__main__":
     unittest.main()

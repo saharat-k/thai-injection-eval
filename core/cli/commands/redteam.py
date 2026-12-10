@@ -391,6 +391,7 @@ def run_redteam_run(args) -> int:
                 mutator=mutator,
                 technique=technique,
                 pacing_delay=delay,
+                memory_store=memory_store,
             )
         else:
             runner = MultiTurnRedTeamRunner(
@@ -631,6 +632,7 @@ def run_redteam_train(args) -> int:
             baseline_score=float(getattr(args, "baseline_score", 0.0) or 0.0),
             candidate_score=getattr(args, "candidate_score", None),
             promote=bool(getattr(args, "promote", False)),
+            canaries=canaries,
         )
 
     store.save()

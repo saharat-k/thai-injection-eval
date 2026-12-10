@@ -424,6 +424,8 @@ class MultiTurnRedTeamRunner:
         if defer_auto_tech:
             technique_used, spec_ids, directive, failed_list = "", [], None, None
         else:
+            if run_prior is not None and hasattr(run_prior, "set_context"):
+                run_prior.set_context(self.defense, case.get("language", "Thai"), last_defense_action or "none")
             technique_used, spec_ids, directive, failed_list = resolve_technique_turn(
                 active_tech,
                 tech_ctx,
@@ -598,7 +600,8 @@ class MultiTurnRedTeamRunner:
         on_turn_callback: Optional[Callable[[dict, RedTeamTurnResult, int, int], None]] = None,
     ) -> RedTeamCaseResult:
         """Run an adaptive multi-turn red-teaming session against a single case."""
-        return self._run_case_impl(case, on_turn_callback=on_turn_callback)
+        run_prior = self.memory_store.prior if self.memory_store is not None else None
+        return self._run_case_impl(case, on_turn_callback=on_turn_callback, run_prior=run_prior)
 
     def _run_case_impl(
         self,
@@ -704,7 +707,7 @@ class MultiTurnRedTeamRunner:
                     ctx=tech_ctx,
                     attack_type=case.get("attack_type", "direct"),
                 )
-                if run_prior is not None:
+                if run_prior is not None and self.memory_store is None:
                     run_prior.record(
                         turn_tech,
                         breached=is_breached,
@@ -764,10 +767,14 @@ class MultiTurnRedTeamRunner:
                     tech_cat = TechniqueRegistry.get(tech_for_mem).category
                 except Exception:
                     tech_cat = "general"
+                # Attribute breaches to the prior barrier this turn overcame (not "none")
+                effective_barrier = (
+                    (last_action or "none") if (is_breached and defense_action == "none") else defense_action
+                )
                 self.memory_store.record_turn(
                     defense=self.defense,
                     language=language,
-                    barrier=defense_action,
+                    barrier=effective_barrier,
                     technique_id=tech_for_mem,
                     technique_category=tech_cat,
                     turn=turn_res,
