@@ -85,6 +85,7 @@ def _add_attack_execution_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--max-backtracks", type=int, default=None, help="Maximum refusal backtracks per case (default: 2)")
     parser.add_argument("-P", "--preset", choices=["quick", "stealth", "aggressive", "sweep"], default=None, help="Attack preset: quick, stealth, aggressive, or sweep")
     parser.add_argument("-l", "--limit", type=int, default=None, help="Limit total cases to evaluate")
+    parser.add_argument("--delay", type=float, default=None, help="Minimum pacing delay in seconds between live API calls (default: 4.5)")
     parser.add_argument("--dry-run", action="store_true", help="Run simulation using rule-based mock runner without consuming API quota")
     parser.add_argument("-o", "--export-dir", default="results", help="Directory for exported reports")
     parser.add_argument("--export-name", default="redteam_evaluation_report", help="Report filename prefix")

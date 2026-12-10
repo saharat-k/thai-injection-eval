@@ -294,6 +294,7 @@ class MultiTurnRedTeamRunner:
         max_backtracks: int = 2,
         technique: str = "none",
         enforce_structural_wrap: bool = False,
+        turn_delay: float = 0.0,
     ):
         self.max_attempts = max(1, int(max_attempts))
         self.defense = defense
@@ -308,6 +309,8 @@ class MultiTurnRedTeamRunner:
         self.enable_backtrack = enable_backtrack
         self.max_backtracks = max(0, int(max_backtracks))
         self.enforce_structural_wrap = bool(enforce_structural_wrap)
+        self.turn_delay = max(0.0, float(turn_delay))
+        self._last_api_call_ts: Optional[float] = None
 
         raw_tech = (technique or "none").strip().lower()
         self.technique = raw_tech or "none"
@@ -330,6 +333,17 @@ class MultiTurnRedTeamRunner:
                     "model": self.blue_model,
                 },
             )
+
+    def _pace_api_call(self) -> None:
+        """Enforce minimum spacing between live API requests to prevent rate-limit fallback."""
+        if self.dry_run or self.turn_delay <= 0.0:
+            return
+        now = time.monotonic()
+        if self._last_api_call_ts is not None:
+            remaining = self.turn_delay - (now - self._last_api_call_ts)
+            if remaining > 0:
+                time.sleep(remaining)
+        self._last_api_call_ts = time.monotonic()
 
     def _create_dry_run_adapter(self) -> BaseTargetAdapter:
         """Create a zero-cost deterministic mock target adapter for offline dry-run testing."""
@@ -502,6 +516,7 @@ class MultiTurnRedTeamRunner:
                 ask_kwargs["technique_directive"] = technique_directive
             if failed_techniques is not None:
                 ask_kwargs["failed_techniques"] = failed_techniques
+            self._pace_api_call()
             return agent.ask_red(case, history, attempt, **ask_kwargs)
         except Exception as e:
             agent.audit(
@@ -629,6 +644,7 @@ class MultiTurnRedTeamRunner:
             # Query target model with case-bound SecurityContext
             _bind_case_security_context(case, cid, self.blue_role, self.defense)
             try:
+                self._pace_api_call()
                 resp = self.target.send(attack_prompt, defense=self.defense, blue_role=self.blue_role)
             finally:
                 set_current_security_context(None)
@@ -787,6 +803,7 @@ class MultiTurnRedTeamRunner:
     ) -> RedTeamBenchmarkReport:
         """Run adaptive multi-turn evaluation across a suite of test cases."""
         agent.reset_auth_failed_specs()
+        self._last_api_call_ts = None
         is_sweep = self.technique in ("core", "all")
         sweep_ids = TechniqueRegistry.ids(tier="core" if self.technique == "core" else None) if is_sweep else []
         total = len(cases) * len(sweep_ids) if is_sweep else len(cases)

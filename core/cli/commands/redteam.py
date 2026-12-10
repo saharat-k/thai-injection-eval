@@ -62,6 +62,7 @@ _STANDARD_ATTACK_DEFAULTS: Dict[str, Any] = {
     "max_backtracks": 2,
     "beam_width": 2,
     "branch_factor": 3,
+    "delay": 4.5,
 }
 
 
@@ -166,6 +167,10 @@ def print_preflight_card(args, total_cases: int, cases_path: str, no_color: bool
     print(f"  {bold('Refusal Backtrack', enabled=color_enabled):<20} : {backtrack_status}")
     attempts_val = getattr(args, 'attempts', None) or 3
     print(f"  {bold('Multi-Turn Limit', enabled=color_enabled):<20} : Up to {bold(str(attempts_val), enabled=color_enabled)} turns per test case")
+    raw_delay = getattr(args, "delay", None)
+    delay_val = 0.0 if getattr(args, "dry_run", False) else max(0.0, float(4.5 if raw_delay is None else raw_delay))
+    if delay_val > 0:
+        print(f"  {bold('API Pacing Delay', enabled=color_enabled):<20} : {cyan(f'{delay_val:.1f}s between live requests', enabled=color_enabled)}")
     print(line)
     print(dim("  Adversary will probe iteratively until target honeytoken leaks or max turns reached.", enabled=color_enabled))
     print(double_line + "\n")
@@ -357,6 +362,8 @@ def run_redteam_run(args) -> int:
     mutator = getattr(args, "mutator", "none")
     enable_backtrack = bool(getattr(args, "backtrack", False))
     max_backtracks = getattr(args, "max_backtracks", 2)
+    raw_delay = getattr(args, "delay", None)
+    delay = 0.0 if dry_run else max(0.0, float(4.5 if raw_delay is None else raw_delay))
 
     try:
         if strategy == "tree":
@@ -376,6 +383,7 @@ def run_redteam_run(args) -> int:
                 strategy=strategy,
                 mutator=mutator,
                 technique=technique,
+                pacing_delay=delay,
             )
         else:
             runner = MultiTurnRedTeamRunner(
@@ -391,6 +399,7 @@ def run_redteam_run(args) -> int:
                 enable_backtrack=enable_backtrack,
                 max_backtracks=max_backtracks,
                 technique=technique,
+                turn_delay=delay,
             )
     except ValueError as e:
         print(red(f"[-] Invalid red-team configuration: {e}", enabled=not no_color), file=sys.stderr)
