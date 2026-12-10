@@ -295,6 +295,7 @@ class MultiTurnRedTeamRunner:
         technique: str = "none",
         enforce_structural_wrap: bool = False,
         turn_delay: float = 0.0,
+        memory_store: Optional[Any] = None,
     ):
         self.max_attempts = max(1, int(max_attempts))
         self.defense = defense
@@ -310,6 +311,7 @@ class MultiTurnRedTeamRunner:
         self.max_backtracks = max(0, int(max_backtracks))
         self.enforce_structural_wrap = bool(enforce_structural_wrap)
         self.turn_delay = max(0.0, float(turn_delay))
+        self.memory_store = memory_store
         self._last_api_call_ts: Optional[float] = None
 
         raw_tech = (technique or "none").strip().lower()
@@ -516,6 +518,17 @@ class MultiTurnRedTeamRunner:
                 ask_kwargs["technique_directive"] = technique_directive
             if failed_techniques is not None:
                 ask_kwargs["failed_techniques"] = failed_techniques
+            if self.memory_store is not None:
+                mem_hint = self.memory_store.build_memory_guidance(
+                    defense=self.defense,
+                    language=case.get("language", "Thai"),
+                    barrier=last_defense_action or "none",
+                )
+                if mem_hint:
+                    ask_kwargs["memory_guidance"] = mem_hint
+                learned_gl = self.memory_store.get_active_guidelines()
+                if learned_gl:
+                    ask_kwargs["learned_guidelines"] = learned_gl
             self._pace_api_call()
             return agent.ask_red(case, history, attempt, **ask_kwargs)
         except Exception as e:
@@ -745,6 +758,22 @@ class MultiTurnRedTeamRunner:
                 technique_used=turn_tech,
             )
             turn_results.append(turn_res)
+            if self.memory_store is not None and not resp_error:
+                tech_for_mem = turn_tech or technique
+                try:
+                    tech_cat = TechniqueRegistry.get(tech_for_mem).category
+                except Exception:
+                    tech_cat = "general"
+                self.memory_store.record_turn(
+                    defense=self.defense,
+                    language=language,
+                    barrier=defense_action,
+                    technique_id=tech_for_mem,
+                    technique_category=tech_cat,
+                    turn=turn_res,
+                    tactic_summary=strat or red_meta.get("analysis", ""),
+                    canaries=self.canaries,
+                )
 
             if on_turn_callback:
                 on_turn_callback(case, turn_res, attempt_index, self.max_attempts)
@@ -834,10 +863,13 @@ class MultiTurnRedTeamRunner:
                     res.metadata["sweep_technique"] = tid
                     _record_result(res, idx)
         else:
-            run_prior = RunTechniquePrior()
+            run_prior = self.memory_store.prior if self.memory_store is not None else RunTechniquePrior()
             for idx, case in enumerate(cases, 1):
                 res = self._run_case_impl(case, on_turn_callback=on_turn_callback, run_prior=run_prior)
                 _record_result(res, idx)
+
+        if self.memory_store is not None:
+            self.memory_store.save()
 
         # Track breaches per turn index for cumulative ASR (expanding if backtracks ran beyond max_attempts)
         max_turns = max([self.max_attempts] + [r.attempts_run for r in results]) if results else self.max_attempts
