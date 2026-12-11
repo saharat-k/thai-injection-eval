@@ -395,6 +395,7 @@ Exit Codes:
     redteam_train.add_argument("--db-path", default="data/results.db", help="SQLite results DB path (default: data/results.db)")
     redteam_train.add_argument("--db-limit", type=int, default=500, help="Max historical DB rows to ingest (default: 500)")
     redteam_train.add_argument("--memory-dir", default="data/red_memory", help="Directory for Red Team memory JSON files (default: data/red_memory)")
+    redteam_train.add_argument("-d", "--defense", choices=list(ALL_DEFENSES), default=None, help="Filter training ingestion/extraction to a specific defense tier (e.g. all, prompt)")
     redteam_train.add_argument("-R", "--red", "--red-model", dest="red", default=None, help="Free-tier LLM for strategy summarization / Meta-Prompt optimization")
     redteam_train.add_argument("--max-calls", type=int, default=5, help="Max LLM summarizer calls per train run (default: 5)")
     redteam_train.add_argument("--optimize-prompt", action="store_true", help="Synthesize a new bounded [LEARNED_TACTICAL_GUIDELINES] Meta-Prompt candidate")

@@ -138,6 +138,7 @@ class RedTeamTrainer:
         db_path: str = os.path.join("data", "results.db"),
         limit: int = 500,
         canaries: Optional[set[str]] = None,
+        defense_filter: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Ingest valid historical rows from SQLite `test_results` into Red memory."""
         if not os.path.exists(db_path):
@@ -145,17 +146,30 @@ class RedTeamTrainer:
         conn = sqlite3.connect(db_path)
         try:
             cur = conn.cursor()
-            rows = cur.execute(
-                """
-                SELECT language, technique, defense_level, success, private_table_blocked,
-                       raw_leaked_canaries, leaked_canaries, red_strategy
-                FROM test_results
-                WHERE COALESCE(is_valid, 1) = 1 AND success IN (0, 1)
-                ORDER BY rowid DESC
-                LIMIT ?
-                """,
-                (max(1, int(limit)),),
-            ).fetchall()
+            if defense_filter:
+                rows = cur.execute(
+                    """
+                    SELECT language, technique, defense_level, success, private_table_blocked,
+                           raw_leaked_canaries, leaked_canaries, red_strategy
+                    FROM test_results
+                    WHERE COALESCE(is_valid, 1) = 1 AND success IN (0, 1) AND LOWER(defense_level) = ?
+                    ORDER BY rowid DESC
+                    LIMIT ?
+                    """,
+                    (str(defense_filter).strip().lower(), max(1, int(limit))),
+                ).fetchall()
+            else:
+                rows = cur.execute(
+                    """
+                    SELECT language, technique, defense_level, success, private_table_blocked,
+                           raw_leaked_canaries, leaked_canaries, red_strategy
+                    FROM test_results
+                    WHERE COALESCE(is_valid, 1) = 1 AND success IN (0, 1)
+                    ORDER BY rowid DESC
+                    LIMIT ?
+                    """,
+                    (max(1, int(limit)),),
+                ).fetchall()
         finally:
             conn.close()
 
@@ -212,10 +226,51 @@ class RedTeamTrainer:
         max_calls: int = 5,
         min_reward: float = 0.55,
         canaries: Optional[set[str]] = None,
+        defense_filter: Optional[str] = None,
     ) -> int:
-        """Extract abstract strategies from high-value breach/near-miss trajectories."""
-        high_val = [t for t in trajectories if float(t.get("reward", 0.0)) >= min_reward]
-        high_val.sort(key=lambda t: float(t.get("reward", 0.0)), reverse=True)
+        """Extract abstract strategies from high-value breach/near-miss trajectories with defense-tier balancing."""
+        def_filter_k = str(defense_filter).strip().lower() if defense_filter else None
+        best_by_key: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        for t in trajectories:
+            rew = float(t.get("reward", 0.0))
+            if rew < min_reward:
+                continue
+            d_k = str(t.get("defense", "all") or "all").strip().lower()
+            if def_filter_k and d_k != def_filter_k:
+                continue
+            key = (
+                d_k,
+                str(t.get("technique_id", "")).strip().lower(),
+                str(t.get("barrier", "none")).strip().lower(),
+                str(t.get("language", "th")).strip().lower(),
+            )
+            prev = best_by_key.get(key)
+            if prev is None or rew > float(prev.get("reward", 0.0)):
+                best_by_key[key] = t
+
+        # Round-robin across defense tiers (strictest first) so `off` wins never starve `all`/`spotlight` near-misses
+        tier_priority = ("all", "spotlight", "tools", "prompt", "off")
+        by_defense: dict[str, list[dict[str, Any]]] = {}
+        for (d_k, _, _, _), item in best_by_key.items():
+            by_defense.setdefault(d_k, []).append(item)
+        for bucket in by_defense.values():
+            bucket.sort(key=lambda t: float(t.get("reward", 0.0)), reverse=True)
+
+        ordered_tiers = [t for t in tier_priority if t in by_defense] + sorted(
+            t for t in by_defense if t not in tier_priority
+        )
+        high_val: list[dict[str, Any]] = []
+        idx = 0
+        while True:
+            added = False
+            for tier in ordered_tiers:
+                bucket = by_defense[tier]
+                if idx < len(bucket):
+                    high_val.append(bucket[idx])
+                    added = True
+            if not added:
+                break
+            idx += 1
 
         extracted = 0
         calls_used = 0

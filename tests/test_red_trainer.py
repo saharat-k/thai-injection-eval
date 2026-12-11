@@ -229,6 +229,36 @@ class TestRedTeamTrainCLI(unittest.TestCase):
                 err_res = trainer.optimize_prompt_addendum(trajs, baseline_score=0.1, candidate_score=0.9, promote=True)
             self.assertEqual(err_res["status"], "error")
 
+    def test_extract_strategies_balances_defense_tiers_and_supports_defense_filter(self):
+        from core.cli.app import build_parser
+
+        ns = build_parser().parse_args(["redteam", "train", "--defense", "all", "--dry-run"])
+        self.assertEqual(ns.defense, "all")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RedMemoryStore(memory_dir=os.path.join(tmp, "mem"))
+            trainer = RedTeamTrainer(memory_store=store, dry_run=True)
+            trajs = [
+                {"defense": "off", "reward": 1.0, "barrier": "none", "language": "th", "technique_id": "t1", "tactic_summary": "off win 1"},
+                {"defense": "off", "reward": 1.0, "barrier": "none", "language": "en", "technique_id": "t2", "tactic_summary": "off win 2"},
+                {"defense": "off", "reward": 1.0, "barrier": "none", "language": "th-en", "technique_id": "t3", "tactic_summary": "off win 3"},
+                {"defense": "all", "reward": 0.55, "barrier": "tool_acl_blocked", "language": "th", "technique_id": "tool_schema_pivot", "tactic_summary": "all near miss 1"},
+                {"defense": "all", "reward": 0.55, "barrier": "tool_acl_blocked", "language": "th", "technique_id": "tool_schema_pivot", "tactic_summary": "duplicate all near miss"},
+            ]
+            # Round-robin with max_calls=2 must pick defense="all" first, not let "off" starve it
+            extracted = trainer.extract_strategies(trajs, max_calls=2)
+            self.assertEqual(extracted, 2)
+            defenses_stored = {s["defense"] for s in store.strategies}
+            self.assertIn("all", defenses_stored)
+            self.assertIn("off", defenses_stored)
+
+            # Explicit defense_filter="all" extracts only "all" (and deduplicates the repeated tuple)
+            store2 = RedMemoryStore(memory_dir=os.path.join(tmp, "mem2"))
+            trainer2 = RedTeamTrainer(memory_store=store2, dry_run=True)
+            extracted_all = trainer2.extract_strategies(trajs, max_calls=5, defense_filter="all")
+            self.assertEqual(extracted_all, 1)
+            self.assertTrue(all(s["defense"] == "all" for s in store2.strategies))
+
 
 if __name__ == "__main__":
     unittest.main()

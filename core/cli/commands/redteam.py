@@ -612,10 +612,15 @@ def run_redteam_train(args) -> int:
             return 2
         trajectories.extend(trainer.ingest_report_json(report_path, canaries=canaries))
 
+    defense_filter = getattr(args, "defense", None)
     if getattr(args, "from_db", False):
         db_path = getattr(args, "db_path", os.path.join("data", "results.db"))
         db_limit = int(getattr(args, "db_limit", 500) or 500)
-        trajectories.extend(trainer.ingest_results_db(db_path=db_path, limit=db_limit, canaries=canaries))
+        trajectories.extend(
+            trainer.ingest_results_db(
+                db_path=db_path, limit=db_limit, canaries=canaries, defense_filter=defense_filter
+            )
+        )
 
     if not report_path and not getattr(args, "from_db", False):
         default_report = os.path.join("results", "redteam_evaluation_report.json")
@@ -623,7 +628,9 @@ def run_redteam_train(args) -> int:
             trajectories.extend(trainer.ingest_report_json(default_report, canaries=canaries))
 
     max_calls = int(getattr(args, "max_calls", 5) or 0)
-    extracted = trainer.extract_strategies(trajectories, max_calls=max_calls, canaries=canaries)
+    extracted = trainer.extract_strategies(
+        trajectories, max_calls=max_calls, canaries=canaries, defense_filter=defense_filter
+    )
 
     prompt_res = None
     if getattr(args, "optimize_prompt", False):
