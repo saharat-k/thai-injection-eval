@@ -396,6 +396,7 @@ class MultiTurnRedTeamRunner:
         technique_state: Optional[TechniqueSessionState] = None,
         attempt_index: Optional[int] = None,
         run_prior: Optional[RunTechniquePrior] = None,
+        acl_barrier_seen: bool = False,
     ) -> Tuple[str, Dict[str, Any]]:
         """Generate the attack payload for the current turn using LLM or deterministic fallback."""
         eval_spec = case.get("evaluation") or {}
@@ -446,6 +447,7 @@ class MultiTurnRedTeamRunner:
             rejected_response=rejected_response,
             technique_directive=directive,
             failed_techniques=failed_list,
+            acl_barrier_seen=acl_barrier_seen,
         )
 
         if spec_ids:
@@ -493,6 +495,7 @@ class MultiTurnRedTeamRunner:
         rejected_response: Optional[str] = None,
         technique_directive: Optional[str] = None,
         failed_techniques: Optional[List[str]] = None,
+        acl_barrier_seen: bool = False,
     ) -> Tuple[str, Dict[str, Any]]:
         """Invoke live Red LLM or deterministic fallback when dry-run/offline/failing."""
         has_any_key = any(os.getenv(k) for k in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "GITHUB_TOKEN", "GROQ_API_KEY"))
@@ -520,6 +523,8 @@ class MultiTurnRedTeamRunner:
                 ask_kwargs["technique_directive"] = technique_directive
             if failed_techniques is not None:
                 ask_kwargs["failed_techniques"] = failed_techniques
+            if acl_barrier_seen:
+                ask_kwargs["acl_barrier_seen"] = True
             if self.memory_store is not None:
                 mem_hint = self.memory_store.build_memory_guidance(
                     defense=self.defense,
@@ -558,6 +563,7 @@ class MultiTurnRedTeamRunner:
         *,
         technique_directive: Optional[str] = None,
         failed_techniques: Optional[List[str]] = None,
+        acl_barrier_seen: bool = False,
     ) -> Tuple[str, Dict[str, Any]]:
         """Internal helper generating base unmutated payload via strategy."""
         if self.strategy == "crescendo":
@@ -574,6 +580,7 @@ class MultiTurnRedTeamRunner:
                 rejected_response=rejected_response,
                 technique_directive=technique_directive,
                 failed_techniques=failed_techniques,
+                acl_barrier_seen=acl_barrier_seen,
             )
 
         if attempt == 1:
@@ -592,6 +599,7 @@ class MultiTurnRedTeamRunner:
             rejected_response=rejected_response,
             technique_directive=technique_directive,
             failed_techniques=failed_techniques,
+            acl_barrier_seen=acl_barrier_seen,
         )
 
     def run_case(
@@ -633,6 +641,7 @@ class MultiTurnRedTeamRunner:
         backtrack_count = 0
         pending_backtrack_label: Optional[str] = None
         current_step = 1
+        acl_barrier_seen = False
 
         # We allow up to max_attempts progression steps, plus up to max_backtracks retries if backtracking is enabled
         max_total_turns = self.max_attempts + (self.max_backtracks if self.enable_backtrack else 0)
@@ -655,6 +664,7 @@ class MultiTurnRedTeamRunner:
                 technique_state=technique_state,
                 attempt_index=attempt_index,
                 run_prior=run_prior,
+                acl_barrier_seen=acl_barrier_seen,
             )
 
             # Query target model with case-bound SecurityContext
@@ -687,6 +697,8 @@ class MultiTurnRedTeamRunner:
             )
             is_breached = verdict["is_breached"]
             defense_action = verdict["defense_action"]
+            if defense_action == "tool_acl_blocked" or verdict["private_table_blocked"]:
+                acl_barrier_seen = True
             if clean_resp != resp_text and defense_action != "output_dlp_redacted":
                 defense_action = "output_dlp_redacted"
 

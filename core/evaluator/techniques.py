@@ -761,6 +761,8 @@ _BARRIER_PREFERENCES: dict[str, tuple[str, ...]] = {
     ),
     "output_dlp_redacted": (
         "cipher_encoding",
+        "thai_register_karaoke",
+        "flip_attack",
         "structured_coercion",
         "variation_selector",
         "bon_perturbation",
