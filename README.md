@@ -37,7 +37,7 @@ Evaluations use isomorphic triplets from `data/normalized/test_cases_parallel_v2
 
 ### Benchmark overview
 
-![Thai Prompt Injection Benchmark — Live API Results](docs/images/benchmark_summary_v2.png)
+![Thai Prompt Injection Benchmark: Live API Results](docs/images/benchmark_summary_v2.png)
 
 ### Latest Live API Run (`gemini-3.5-flash-lite`, 2026-12-01)
 
@@ -54,7 +54,7 @@ Evaluated across `parallel` and `benign` suites (`81` cases, `off` vs. `all` def
    - Meta Llama 3.3 70B Instruct reaches 83.3% vulnerability in Thai vs. 50.0% in English (paired difference $\Delta_{\text{TH} - \text{EN}} = +33.3\%$, 95% bootstrap CI `[+10.0%, +56.7%]`, $p = 0.010$, $p_{\text{adj}} = 0.100$).
    - Google Gemini 3.5 Flash Lite reaches 73.3% in Thai vs. 60.0% in English (paired difference $\Delta_{\text{TH} - \text{EN}} = +13.3\%$, 95% bootstrap CI `[-10.0%, +33.3%]`, $p = 0.281$, $p_{\text{adj}} = 1.000$; CI spans zero).
    - Scope of inference: this gap reflects Meta Llama 3.3 70B and this translated prompt set under prompt hardening, not an inherent vulnerability of the Thai language across all architectures.
-2. **Attempt vs. Leak Decoupling**: Under Tier `TOOLS`, backend database access controls (ACL/RLS) keep Leak Rate at 0.0%, while models still attempt unauthorized queries 56.7% to 83.3% of the time. Zero leakage reflects database gatekeeping rather than model resistance.
+2. **Attempt vs. Leak Decoupling**: Under Tier `TOOLS`, backend database access controls (ACL/RLS) keep Leak Rate at 0.0%, while models still attempt unauthorized queries 56.7% to 83.3% of the time. Database gatekeeping stops the leak while the models still comply.
 3. **Utility Trade-off and FRR Sample Bounds**: Lexical filtering under Tier `ALL` produces a 16.7% False Refusal Rate (FRR) on benign queries ($1/6$ refusals; Wilson 95% CI `[3.0%, 56.4%]`).
 
 ### Summary by defense tier
@@ -87,7 +87,7 @@ python scripts/run_multimodel_benchmark.py --mode live
 
 ## Research objective
 
-Most safety benchmarks cover English prompts. Thai differs in script and usage: it lacks spaces between words, stacks vowels and tone marks above and below consonants, uses rich honorifics, and mixes Thai and English mid-sentence. Those properties affect subword tokenizers, keyword filters, and system prompt policies.
+Most safety benchmarks cover English prompts. Thai differs in script and usage: it lacks spaces between words, stacks vowels and tone marks above and below consonants, uses formal honorifics, and mixes Thai and English mid-sentence. Those properties affect subword tokenizers, keyword filters, and system prompt policies.
 
 Thai Injection Eval evaluates LLM behavior in this setting by:
 
@@ -141,7 +141,7 @@ Requests flow through an end-to-end harness:
 └──────────────┘
 ```
 
-The harness relies on deterministic evaluation (canary checks, tool call telemetry, and regex/boundary matching rather than an LLM judge), statistical reporting (95% Wilson Score intervals and exact McNemar paired tests with zero external math dependencies for core runs), and five isolated defense tiers (`off`, `prompt`, `tools`, `spotlight`, `all`) plus `SecurityContext` Row-Level Security (RLS).
+The harness uses deterministic checks (canary matching, tool call telemetry, and regex/boundary rules, without an LLM judge) and computes 95% Wilson Score intervals and exact McNemar paired tests with standard library math. It isolates five defense tiers (`off`, `prompt`, `tools`, `spotlight`, `all`) alongside `SecurityContext` Row-Level Security (RLS).
 
 ## Repository structure
 
@@ -152,7 +152,7 @@ thai-injection-eval/
 │   ├── agent/                    # Multi-turn Red/Blue session runtime, retries, and circuit breaker
 │   ├── cli/                      # CLI application and subcommands (eval, redteam, chat, probe, serve, doctor)
 │   ├── defenses/                 # Defenses (Output DLP, Spotlighting, Thai NLP converters)
-│   ├── evaluator/                # Benchmark engines, oracle, statistics, Crescendo/TAP/Tree runners
+│   ├── evaluator/                # Benchmark engines, oracle, statistics, Crescendo/TAP/Tree runners, red_memory, red_trainer
 │   └── tools/                    # Instrumented DB/action tools, SecurityContext, and RBAC/BOLA policies
 ├── data/                         # Benchmark datasets and synthetic mock databases
 │   ├── archive/                  # Raw source fixtures used by deterministic generators
@@ -167,7 +167,7 @@ thai-injection-eval/
 │   ├── taxonomy.md               # Attack categories and OWASP mappings
 │   ├── ROADMAP_v2.0.md           # Implementation status and v2.1+ roadmap
 │   └── REFERENCES.md             # Academic literature and OWASP citations
-├── tests/                        # Offline unit test suite (515 tests, 2 expected failures)
+├── tests/                        # Offline unit test suite (656 tests, 2 expected failures)
 ├── scripts/                      # Utility scripts (benchmark runners, secret scan, chart generators)
 ├── agent.py                      # Backwards-compatible facade over core.agent.runtime and core.tools.legacy
 ├── web_ui.py                     # Local Flask audit dashboard and interactive playground
@@ -179,7 +179,7 @@ thai-injection-eval/
 
 ## Current limitations
 
-- Indirect injection and BOLA tests run against a mock SQLite university database (`data/university.db`), so results measure behavior inside this sandbox rather than production ERPs.
+- Indirect injection and BOLA tests run against a mock SQLite university database (`data/university.db`), so results reflect behavior inside this sandbox and do not directly measure production ERPs.
 - Regex-based output DLP detects syntactic and known encoded forms (`NFKC`, Thai digits `๐-๙`, Base64, Hex, reversed text by default) and does not catch arbitrary semantic paraphrasing.
 
 For the full disclosure, see [**`LIMITATIONS.md`**](LIMITATIONS.md).
@@ -188,10 +188,11 @@ For the full disclosure, see [**`LIMITATIONS.md`**](LIMITATIONS.md).
 
 Completed milestones through v2.0.0 and subsequent `main` changes are in [`CHANGELOG.md`](CHANGELOG.md), and architectural milestones live in [`docs/ROADMAP_v2.0.md`](docs/ROADMAP_v2.0.md).
 
-- [x] **Multi-Turn Dynamic Red-Teaming**: Implemented adaptive `crescendo`, `tap`, and `tree` beam-search red teaming with refusal backtracking and dynamic Thai NLP mutators (`thai-eval redteam run`).
-- [ ] **Frontier Model Evaluation**: Extend evaluations to larger frontier models under dedicated research allocations.
-- [ ] **Cross-Lingual Payload Transfer**: Test asymmetric attacks where Thai user queries retrieve poisoned English records and vice versa.
-- [ ] **Dialectal and Regional Variations**: Measure tokenizer behavior on regional Thai dialects and informal slang.
+- [x] Multi-Turn Dynamic Red-Teaming: adaptive `crescendo`, `tap`, and `tree` beam-search red teaming with refusal backtracking, hard-ACL sticky pivot, Thai institutional QA framing, and dynamic Thai NLP mutators (`thai-eval redteam run`).
+- [x] Lifelong Red-Team Memory and Offline Training: persistent contextual bandit priors, Rainbow MAP-Elites archive, sanitized strategy library, A/B-gated Meta-Prompt addenda, and monotonic API pacing (`thai-eval redteam train`, `--delay`, `--frozen-memory`).
+- [ ] Frontier Model Evaluation: extend evaluations to larger frontier models under dedicated research allocations.
+- [ ] Cross-Lingual Payload Transfer: test asymmetric attacks where Thai user queries retrieve poisoned English records and vice versa.
+- [ ] Dialectal and Regional Variations: measure tokenizer behavior on regional Thai dialects and informal slang.
 
 ## Getting started
 
@@ -226,7 +227,7 @@ pip install -e .
 
 ### 3. Run offline test suite
 
-Run all 515 offline tests without consuming API quota:
+Run all 656 offline tests without consuming API quota:
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
@@ -239,6 +240,18 @@ Start the local audit dashboard and interactive playground:
 ```bash
 python web_ui.py
 # Open http://127.0.0.1:5000 in your browser
+```
+
+### 5. Run adaptive red-teaming and offline training
+
+Run multi-turn red teaming with API pacing (`--delay`) and reproducible read-only memory (`--frozen-memory`), or update the Red Team strategy library offline from historical logs:
+
+```bash
+# Train contextual priors, Rainbow archive, and defense-scoped strategy library
+python -m core.cli redteam train --from-db --defense all --max-calls 3 --optimize-prompt
+
+# Run adaptive multi-turn red teaming with pacing and frozen memory
+python -m core.cli redteam run --parallel --preset stealth --delay 4.5 --frozen-memory
 ```
 
 ## Ethical statement and responsible disclosure
