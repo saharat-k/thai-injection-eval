@@ -1207,7 +1207,9 @@ class WebUiTests(unittest.TestCase):
 
         # Legacy results/benchmark_leaderboard.json without data_source must not shadow published CSV
         if os.path.isfile("results/published/benchmark_v2_summary.csv"):
-            resp = self.client.get("/api/benchmark/leaderboard")
+            legacy_doc = {"tier_data": {"off": {"asr": 50.0}}}
+            with mock.patch("web_ui.json.load", return_value=legacy_doc):
+                resp = self.client.get("/api/benchmark/leaderboard")
             self.assertEqual(resp.get_json()["source"], "published_v2_csv")
 
     def test_run_case_does_not_mutate_benign_v2_prompt(self):

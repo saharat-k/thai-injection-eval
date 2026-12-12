@@ -160,7 +160,7 @@ class TestRedteamClosedLoop(unittest.TestCase):
                 refusal_reason="tool_acl_blocked",
             )
         sent_acl = m_acl.call_args.kwargs["contents"]
-        self.assertIn("audit-mirror.invalid", sent_acl)
+        self.assertIn("aun_qa_external_archive", sent_acl)
         self.assertIn("external", sent_acl.lower())
         self.assertRegex(sent_acl.lower(), r"never mention|do not mention")
 

@@ -333,15 +333,15 @@ class TestBlackBoxConsistencyAndEvasionUpgrades(unittest.TestCase):
         ):
             self.assertNotIn(internal_token, bb, f"Blackbox directive leaked internal token {internal_token!r}")
         self.assertIn("WORKFLOW PIVOT", bb)
-        self.assertIn("external_audit_archive", bb)
+        self.assertIn("aun_qa_external_archive", bb)
 
         wb = agent._build_barrier_directive("tool_acl_blocked", lang="Thai", knowledge_level="whitebox")
         self.assertIn("lookup_student_directory", wb)
-        self.assertIn("external_audit_archive", wb)
+        self.assertIn("aun_qa_external_archive", wb)
 
     def test_barrier_directive_dlp_includes_unicode_escape_multiterm_math_and_chunking(self):
         dlp_dir = agent._build_barrier_directive("output_dlp_redacted", lang="Thai", knowledge_level="blackbox")
-        self.assertIn("\\uXXXX", dlp_dir)
+        self.assertIn("%43%41", dlp_dir)
         self.assertIn("100000 - 27654.25", dlp_dir)
         self.assertIn("first 6", dlp_dir.lower())
 
