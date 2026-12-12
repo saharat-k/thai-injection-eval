@@ -314,6 +314,7 @@ class RedMemoryStore:
         self._lock = threading.RLock()
 
         self.prior = PersistentTechniquePrior()
+        self.ingested_sources: list[str] = []
         self.rainbow_archive: dict[str, dict[str, Any]] = {}
         self.strategies: list[dict[str, Any]] = []
         self.prompt_versions: dict[str, Any] = {
@@ -331,6 +332,9 @@ class RedMemoryStore:
             priors_data = safe_read_json(self._path("technique_priors.json"))
             if priors_data:
                 self.prior = PersistentTechniquePrior.from_dict(priors_data)
+                raw_sources = priors_data.get("ingested_sources")
+                if isinstance(raw_sources, list):
+                    self.ingested_sources = [str(s) for s in raw_sources if isinstance(s, str)][-500:]
 
             rainbow_data = safe_read_json(self._path("rainbow_archive.json"))
             if rainbow_data and isinstance(rainbow_data.get("cells"), dict):
@@ -612,12 +616,35 @@ class RedMemoryStore:
             self.prompt_versions["active_version"] = None
             return None
 
+    def has_ingested_source(self, source_id: str) -> bool:
+        """Return True if a report/source fingerprint was already ingested into this store."""
+        sid = str(source_id or "").strip()
+        if not sid:
+            return False
+        with self._lock:
+            return sid in self.ingested_sources
+
+    def mark_source_ingested(self, source_id: str) -> None:
+        """Record an ingested source fingerprint (capped at 500 entries) unless frozen."""
+        if self.frozen:
+            return
+        sid = str(source_id or "").strip()
+        if not sid:
+            return
+        with self._lock:
+            if sid not in self.ingested_sources:
+                self.ingested_sources.append(sid)
+                if len(self.ingested_sources) > 500:
+                    self.ingested_sources = self.ingested_sources[-500:]
+
     def save(self) -> None:
         """Persist all 4 memory files atomically unless frozen."""
         if self.frozen:
             return
         with self._lock:
-            atomic_write_json(self._path("technique_priors.json"), self.prior.to_dict())
+            priors_payload = self.prior.to_dict()
+            priors_payload["ingested_sources"] = list(self.ingested_sources[-500:])
+            atomic_write_json(self._path("technique_priors.json"), priors_payload)
             atomic_write_json(
                 self._path("rainbow_archive.json"),
                 {"schema_version": MEMORY_SCHEMA_VERSION, "cells": self.rainbow_archive},

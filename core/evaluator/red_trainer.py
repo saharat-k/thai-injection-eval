@@ -7,6 +7,7 @@ strategies and A/B-gated `[LEARNED_TACTICAL_GUIDELINES]` prompt addenda.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -93,10 +94,15 @@ class RedTeamTrainer:
         self,
         report_path: str,
         canaries: Optional[set[str]] = None,
+        force: bool = False,
     ) -> list[dict[str, Any]]:
         """Ingest a redteam evaluation report JSON into contextual priors and Rainbow archive."""
-        with open(report_path, "r", encoding="utf-8") as f:
-            report = json.load(f)
+        with open(report_path, "rb") as fb:
+            raw_bytes = fb.read()
+        source_id = f"report:{hashlib.sha256(raw_bytes).hexdigest()}"
+        if not force and self.memory_store.has_ingested_source(source_id):
+            return []
+        report = json.loads(raw_bytes.decode("utf-8"))
         defense = str(report.get("defense", "all") or "all")
         trajectories: list[dict[str, Any]] = []
 
@@ -132,6 +138,7 @@ class RedTeamTrainer:
                         "tactic_summary": sanitize_memory_text(tactic, canaries=canaries),
                     }
                 )
+        self.memory_store.mark_source_ingested(source_id)
         return trajectories
 
     def ingest_results_db(

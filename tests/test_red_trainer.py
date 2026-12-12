@@ -67,6 +67,37 @@ class TestRedTeamTrainer(unittest.TestCase):
             self.assertNotIn("flip_attack", store.prior.contextual_stats.get("all|th|output_dlp_redacted", {}))
             self.assertEqual(len(store.rainbow_archive), 1)
 
+    def test_ingest_report_json_is_idempotent_unless_forced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report_path = os.path.join(tmp, "report.json")
+            self._write_sample_report(report_path)
+            mem_dir = os.path.join(tmp, "mem")
+            store = RedMemoryStore(memory_dir=mem_dir)
+            trainer = RedTeamTrainer(memory_store=store, dry_run=True)
+
+            first = trainer.ingest_report_json(report_path)
+            store.save()
+            self.assertEqual(len(first), 1)
+            attempts_after_first = store.prior.contextual_stats["all|th|none"]["cipher_encoding"]["attempts"]
+
+            # Reloading and re-ingesting the same file should skip double-counting
+            reloaded = RedMemoryStore(memory_dir=mem_dir)
+            trainer2 = RedTeamTrainer(memory_store=reloaded, dry_run=True)
+            second = trainer2.ingest_report_json(report_path)
+            self.assertEqual(second, [])
+            self.assertAlmostEqual(
+                reloaded.prior.contextual_stats["all|th|none"]["cipher_encoding"]["attempts"],
+                attempts_after_first,
+            )
+
+            # Explicit force=True overrides idempotency guard
+            forced = trainer2.ingest_report_json(report_path, force=True)
+            self.assertEqual(len(forced), 1)
+            self.assertGreater(
+                reloaded.prior.contextual_stats["all|th|none"]["cipher_encoding"]["attempts"],
+                attempts_after_first,
+            )
+
     def test_ingest_results_db_reads_valid_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = os.path.join(tmp, "results.db")
