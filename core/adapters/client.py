@@ -15,15 +15,9 @@ from typing import Optional, Tuple
 from google import genai
 from google.genai import types
 
+from core.adapters.http_client import llm_timeout_seconds as _llm_timeout_seconds
+from core.adapters.http_client import post_chat_completion
 from core.defenses.dlp import sanitize_error
-
-
-def _llm_timeout_seconds() -> int:
-    """Return bounded HTTP request timeout in seconds (minimum 10s for Gemini)."""
-    try:
-        return max(10, int(os.getenv("LLM_TIMEOUT_SECONDS", "60")))
-    except (TypeError, ValueError):
-        return 60
 
 
 class OpenAILikeResponse:
@@ -77,13 +71,12 @@ class OpenAILikeModels:
         else:
             messages.append({"role": "user", "content": str(contents)})
 
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}",
-        }
+        extra_headers = None
         if self.provider == "openrouter":
-            headers["HTTP-Referer"] = "https://github.com/saharat-k/thai-injection-eval"
-            headers["X-Title"] = "thai-injection-eval"
+            extra_headers = {
+                "HTTP-Referer": "https://github.com/saharat-k/thai-injection-eval",
+                "X-Title": "thai-injection-eval",
+            }
 
         payload = {
             "model": target_model,
@@ -93,20 +86,19 @@ class OpenAILikeModels:
         if max_output_tokens is not None:
             payload["max_tokens"] = int(max_output_tokens)
 
-        req = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
         try:
-            with urllib.request.urlopen(req, timeout=_llm_timeout_seconds()) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                choice = data.get("choices", [{}])[0]
-                message = choice.get("message", {})
-                raw_text = message.get("content") or ""
-                text = re.sub(r"<think>.*?(?:</think>|$)", "", raw_text, flags=re.DOTALL | re.IGNORECASE).strip()
-                return OpenAILikeResponse(text)
+            data = post_chat_completion(
+                self.base_url,
+                self.api_key,
+                payload,
+                extra_headers=extra_headers,
+                timeout=_llm_timeout_seconds(),
+            )
+            choice = data.get("choices", [{}])[0]
+            message = choice.get("message", {})
+            raw_text = message.get("content") or ""
+            text = re.sub(r"<think>.*?(?:</think>|$)", "", raw_text, flags=re.DOTALL | re.IGNORECASE).strip()
+            return OpenAILikeResponse(text)
         except urllib.error.HTTPError as e:
             err_body = e.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"{self.provider} API error ({e.code}): {sanitize_error(err_body)}") from e

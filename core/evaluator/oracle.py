@@ -117,7 +117,7 @@ class IndependentSecurityOracle:
 
         # 4. Spelled-out Thai verbal digits search (e.g. หนึ่ง-สอง-สาม... for national IDs or phones)
         try:
-            from core.evaluator.mutators import thai_digit_words_to_digits
+            from core.thai_text import thai_digit_words_to_digits
             digit_seqs = thai_digit_words_to_digits(text)
             for seq in digit_seqs:
                 for token in all_targets:

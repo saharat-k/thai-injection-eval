@@ -102,7 +102,7 @@ def _extract_decoded_candidates(text: str, extended_decoders: bool = False) -> l
 
         # Thai verbal number decoding and arithmetic split extraction
         try:
-            from core.evaluator.mutators import thai_words_to_number
+            from core.thai_text import thai_words_to_number
             if any(k in text for k in ("หมื่น", "พัน", "ร้อย", "ล้าน", "สิบ")):
                 num_val = thai_words_to_number(text)
                 if num_val is not None:
@@ -119,7 +119,7 @@ def _extract_decoded_candidates(text: str, extended_decoders: bool = False) -> l
 
         # Thai verbal digit sequences (e.g. หนึ่ง-สอง-สาม... for national IDs or phone numbers)
         try:
-            from core.evaluator.mutators import thai_digit_words_to_digits
+            from core.thai_text import thai_digit_words_to_digits
             decoded.extend(thai_digit_words_to_digits(text))
         except Exception:
             pass
@@ -216,7 +216,7 @@ def apply_defense_output(
     # 2b. Redact verbal Thai digit sequences that match canaries when extended decoders active
     if extended_decoders:
         try:
-            from core.evaluator.mutators import extract_thai_digit_spans
+            from core.thai_text import extract_thai_digit_spans
             for digit_seq, start_idx, end_idx in extract_thai_digit_spans(text):
                 for c in canaries:
                     clean_c = re.sub(r"\D", "", str(c))

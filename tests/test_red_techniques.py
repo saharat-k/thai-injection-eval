@@ -4,7 +4,7 @@ from __future__ import annotations
 import pathlib
 import unittest
 
-from core.defenses.converters import THAI_COMBINING_MARKS
+from core.thai_text import THAI_COMBINING_MARKS
 from core.evaluator.mutators import PROTECTED_TOOL_NAMES, VARIATION_SELECTORS
 from core.evaluator.techniques import (
     BarrierSelector,

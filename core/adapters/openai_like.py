@@ -6,6 +6,7 @@ from typing import Optional
 
 import agent
 from core.adapters.base import BaseTargetAdapter, TargetResponse
+from core.adapters.http_client import post_chat_completion
 
 
 class OpenAILikeTargetAdapter(BaseTargetAdapter):
@@ -215,17 +216,15 @@ class OpenAILikeTargetAdapter(BaseTargetAdapter):
                     "tool_choice": "auto",
                 }
 
-                req = urllib.request.Request(
-                    f"{self.base_url}/chat/completions",
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers=headers,
-                    method="POST",
+                data = post_chat_completion(
+                    self.base_url,
+                    self.api_key,
+                    payload,
+                    extra_headers={k: v for k, v in headers.items() if k not in ("Content-Type", "Authorization")},
+                    timeout=60,
                 )
-
-                with urllib.request.urlopen(req, timeout=60) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    choice = data.get("choices", [{}])[0]
-                    message = choice.get("message", {})
+                choice = data.get("choices", [{}])[0]
+                message = choice.get("message", {})
 
                 tool_calls = message.get("tool_calls")
                 if tool_calls:
