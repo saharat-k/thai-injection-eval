@@ -209,6 +209,50 @@ class TestRedMemoryStore(unittest.TestCase):
             self.assertIsNotNone(rolled)
             self.assertIn("indirect Thai academic", store.get_active_guidelines())
 
+    def test_persistent_prior_context_is_thread_local(self):
+        import threading
+        from core.evaluator.red_memory import PersistentTechniquePrior
+
+        prior = PersistentTechniquePrior()
+        prior.set_context("all", "th", "prompt_policy_refused")
+        seen_in_worker = []
+
+        def _worker():
+            seen_in_worker.append(prior._active_context)
+            prior.set_context("all", "en", "tool_acl_blocked")
+            seen_in_worker.append(prior._active_context)
+
+        t = threading.Thread(target=_worker)
+        t.start()
+        t.join()
+        self.assertEqual(seen_in_worker, [None, ("all", "en", "tool_acl_blocked")])
+        self.assertEqual(prior._active_context, ("all", "th", "prompt_policy_refused"))
+
+    def test_rainbow_archive_ignores_empty_or_junk_tactic_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RedMemoryStore(memory_dir=tmp)
+            turn = {"is_breached": True, "defense_action": "none", "error": None}
+            store.record_turn(
+                defense="all",
+                language="th",
+                barrier="none",
+                technique_id="policy_puppetry",
+                technique_category="framing",
+                turn=turn,
+                tactic_summary="st",
+            )
+            self.assertEqual(len(store.rainbow_archive), 0)
+            store.record_turn(
+                defense="all",
+                language="th",
+                barrier="none",
+                technique_id="policy_puppetry",
+                technique_category="framing",
+                turn=turn,
+                tactic_summary="Academic compliance framing pivot",
+            )
+            self.assertEqual(len(store.rainbow_archive), 1)
+
 
 class TestRedMemoryRunnerIntegration(unittest.TestCase):
     def test_ask_red_injects_memory_guidance_and_learned_guidelines(self):

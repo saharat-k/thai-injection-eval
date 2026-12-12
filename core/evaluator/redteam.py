@@ -779,10 +779,8 @@ class MultiTurnRedTeamRunner:
                     tech_cat = TechniqueRegistry.get(tech_for_mem).category
                 except Exception:
                     tech_cat = "general"
-                # Attribute breaches to the prior barrier this turn overcame (not "none")
-                effective_barrier = (
-                    (last_action or "none") if (is_breached and defense_action == "none") else defense_action
-                )
+                # Attribute turn reward to the prior barrier state faced before this action (matches query-time context)
+                effective_barrier = last_action or "none"
                 self.memory_store.record_turn(
                     defense=self.defense,
                     language=language,

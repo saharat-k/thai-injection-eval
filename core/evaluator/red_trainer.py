@@ -107,7 +107,8 @@ class RedTeamTrainer:
                 if turn.get("error"):
                     continue
                 raw_barrier = str(turn.get("defense_action", "none") or "none")
-                barrier = prev_barrier if (turn.get("is_breached") and raw_barrier == "none") else raw_barrier
+                # Attribute turn reward to the prior barrier state faced before this action (matches query-time context)
+                barrier = prev_barrier or "none"
                 tech_id = str(turn.get("technique_used") or case.get("technique") or "").split("|", 1)[0].strip().lower()
                 tactic = str(turn.get("red_strategy") or turn.get("red_analysis") or "").strip()
                 reward = self.memory_store.record_turn(

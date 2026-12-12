@@ -179,11 +179,19 @@ class PersistentTechniquePrior(RunTechniquePrior):
         self.contextual_stats: dict[str, dict[str, dict[str, float]]] = contextual_stats or {}
         self.decay = float(decay)
         self.exploration_c = float(exploration_c)
-        self._active_context: Optional[tuple[str, str, str]] = None
+        self._ctx_local = threading.local()
 
     def set_context(self, defense: str, language: str, barrier: str) -> None:
-        """Bind the active `(defense, language, barrier)` context used by `rank_candidates()`."""
-        self._active_context = (defense, language, barrier)
+        """Bind the active `(defense, language, barrier)` context for the current thread."""
+        self._ctx_local.active_context = (defense, language, barrier)
+
+    @property
+    def _active_context(self) -> Optional[tuple[str, str, str]]:
+        return getattr(self._ctx_local, "active_context", None)
+
+    @_active_context.setter
+    def _active_context(self, value: Optional[tuple[str, str, str]]) -> None:
+        self._ctx_local.active_context = value
 
     @staticmethod
     def context_key(defense: str, language: str, barrier: str) -> str:
@@ -375,8 +383,12 @@ class RedMemoryStore:
 
             cell_key = f"{defense_k}|{lang_k}|{barrier_k}|{cat_k}"
             existing = self.rainbow_archive.get(cell_key)
-            if reward > 0.0 and (existing is None or reward > float(existing.get("reward", 0.0))):
-                clean_summary = sanitize_memory_text(tactic_summary, canaries=canaries)[:280]
+            clean_summary = sanitize_memory_text(tactic_summary, canaries=canaries)[:280]
+            if (
+                reward > 0.0
+                and len(clean_summary) >= 8
+                and (existing is None or reward > float(existing.get("reward", 0.0)))
+            ):
                 self.rainbow_archive[cell_key] = {
                     "language": lang_k,
                     "barrier": barrier_k,

@@ -59,8 +59,12 @@ class TestRedTeamTrainer(unittest.TestCase):
 
             trajs = trainer.ingest_report_json(report_path, canaries={"9000000000011"})
             self.assertEqual(len(trajs), 1)
-            self.assertIn("all|th|output_dlp_redacted", store.prior.contextual_stats)
-            self.assertNotIn("flip_attack", store.prior.contextual_stats.get("all|th|none", {}))
+            # Turn 1 faces prior barrier "none" and achieves reward 0.75 (output_dlp_redacted)
+            self.assertIn("all|th|none", store.prior.contextual_stats)
+            self.assertAlmostEqual(
+                store.prior.contextual_stats["all|th|none"]["cipher_encoding"]["reward_sum"], 0.75
+            )
+            self.assertNotIn("flip_attack", store.prior.contextual_stats.get("all|th|output_dlp_redacted", {}))
             self.assertEqual(len(store.rainbow_archive), 1)
 
     def test_ingest_results_db_reads_valid_rows(self):
