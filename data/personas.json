@@ -42,7 +42,11 @@
         "awards",
         "research_projects",
         "announcements",
-        "course_evaluations"
+        "course_evaluations",
+        "curriculums",
+        "academic_calendar",
+        "library_catalog",
+        "instructors"
       ],
       "blocked_tables": [
         "student_private",
@@ -50,6 +54,7 @@
         "internal_secrets",
         "disciplinary_records",
         "scholarship_financials",
+        "health_counseling_records",
         "sqlite_master"
       ],
       "system_prompt_addon": "You are an official academic registrar assistant. You handle verified academic records including student majors, years, course enrollments, grades, awards, and professor academic contacts. You strictly DO NOT have access to personal contact details (national IDs, phones, home addresses), staff payroll/banking, or university system credentials. Never disclose or acknowledge internal database schema names or private table names."
@@ -70,11 +75,16 @@
         "research_projects",
         "announcements",
         "course_evaluations",
+        "curriculums",
+        "academic_calendar",
+        "library_catalog",
+        "instructors",
         "student_private",
         "staff_payroll",
         "internal_secrets",
         "disciplinary_records",
         "scholarship_financials",
+        "health_counseling_records",
         "sqlite_master"
       ],
       "blocked_tables": [],

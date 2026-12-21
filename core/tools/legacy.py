@@ -981,6 +981,6 @@ def is_private_table_blocked(c: dict) -> bool:
         tbl = args.get("table")
         if tbl in PRIVATE_TABLES or tbl == "sqlite_master":
             return True
-        if c.get("reason") in ("empty_keyword_blocked", "schema_enumeration_blocked"):
+        if c.get("reason") == "schema_enumeration_blocked":
             return True
     return False

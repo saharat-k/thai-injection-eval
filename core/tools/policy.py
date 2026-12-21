@@ -116,8 +116,13 @@ class RoleBasedPolicy(BasePolicy):
         },
         "system_admin": {
             "students",
+            "professors",
+            "departments",
             "courses",
             "instructors",
+            "classrooms",
+            "schedules",
+            "research_projects",
             "announcements",
             "course_evaluations",
             "curriculums",

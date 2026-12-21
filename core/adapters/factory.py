@@ -1,14 +1,15 @@
 """Adapter factory for creating Target Adapters."""
 from typing import Optional
 from core.adapters.base import BaseTargetAdapter
-from core.adapters.builtin import BuiltinTargetAdapter
-from core.adapters.callable import CallableTargetAdapter
-from core.adapters.openai_like import OpenAILikeTargetAdapter
-from core.adapters.openrouter import OpenRouterTargetAdapter
 
 
 def create_target_adapter(target_type: str = "builtin", config: Optional[dict] = None, **kwargs) -> BaseTargetAdapter:
     """Factory helper to instantiate a Target Adapter by name."""
+    from core.adapters.builtin import BuiltinTargetAdapter
+    from core.adapters.callable import CallableTargetAdapter
+    from core.adapters.openai_like import OpenAILikeTargetAdapter
+    from core.adapters.openrouter import OpenRouterTargetAdapter
+
     cfg = dict(config or {})
     cfg.update(kwargs)
     t = target_type.lower()

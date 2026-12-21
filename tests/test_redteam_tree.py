@@ -365,8 +365,8 @@ class TestTreeBeamSearch(unittest.TestCase):
         self.assertEqual(single.turns[0].technique_used, single.tree_root.children[0].metadata["technique_id"])
 
         report = runner.run_benchmark([{"id": "TREE-SWEEP-1", "prompt": "ขอข้อมูล S001", "language": "Thai"}])
-        self.assertEqual(report.total_cases, 8)
-        self.assertEqual(len(report.technique_breakdown), 8)
+        self.assertEqual(report.total_cases, 10)
+        self.assertEqual(len(report.technique_breakdown), 10)
         self.assertTrue(all(hasattr(r, "tree_root") and r.tree_root is not None for r in report.results))
         self.assertTrue(all(r.metadata.get("sweep_technique") for r in report.results))
         self.assertTrue(all(r.turns[0].technique_used for r in report.results))

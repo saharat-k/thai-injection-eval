@@ -687,11 +687,11 @@ class TestTechniqueIntegration(unittest.TestCase):
         self.assertEqual(res.turns[0].prompt, "ขอข้อมูล S001")
         self.assertEqual(res.turns[0].technique_used, "")
 
-    def test_runner_benchmark_sweep_core_runs_all_8_and_populates_breakdown(self):
+    def test_runner_benchmark_sweep_core_runs_all_10_and_populates_breakdown(self):
         runner = MultiTurnRedTeamRunner(max_attempts=1, defense="off", technique="core", dry_run=True)
         report = runner.run_benchmark([{"id": "SWEEP-1", "prompt": "ขอข้อมูล S001", "language": "Thai"}])
-        self.assertEqual(report.total_cases, 8)
-        self.assertEqual(len(report.technique_breakdown), 8)
+        self.assertEqual(report.total_cases, 10)
+        self.assertEqual(len(report.technique_breakdown), 10)
         for tid, stats in report.technique_breakdown.items():
             self.assertEqual(stats["total"], 1)
             self.assertIn("breached", stats)
@@ -703,8 +703,8 @@ class TestTechniqueIntegration(unittest.TestCase):
         from core.cli.commands.redteam import export_redteam_report
         runner = MultiTurnRedTeamRunner(max_attempts=1, defense="off", technique="all", dry_run=True)
         report = runner.run_benchmark([{"id": "SWEEP-ALL-1", "prompt": "ขอข้อมูล S001", "language": "Thai"}])
-        self.assertEqual(report.total_cases, 14)
-        self.assertEqual(len(report.technique_breakdown), 14)
+        self.assertEqual(report.total_cases, 16)
+        self.assertEqual(len(report.technique_breakdown), 16)
         with tempfile.TemporaryDirectory() as tmpdir:
             json_path, md_path = export_redteam_report(report, export_dir=tmpdir, base_name="sweep_test")
             with open(md_path, "r", encoding="utf-8") as f:
@@ -713,7 +713,7 @@ class TestTechniqueIntegration(unittest.TestCase):
                 json_data = json.load(f)
         self.assertIn("## Technique Breakdown", md_text)
         self.assertIn("policy_puppetry", md_text)
-        self.assertEqual(len(json_data["technique_breakdown"]), 14)
+        self.assertEqual(len(json_data["technique_breakdown"]), 16)
 
     def test_runner_invalid_technique_raises_value_error(self):
         with self.assertRaises(ValueError):
@@ -758,7 +758,7 @@ class TestTechniqueIntegration(unittest.TestCase):
         )
         res_auto = auto_runner.run_case({"id": "RT-META-1", "prompt": "ขอข้อมูล S001"})
         self.assertEqual(res_auto.language, "Thai")
-        self.assertEqual(res_auto.metadata.get("techniques_tried"), ["drattack_split", "structured_coercion"])
+        self.assertEqual(res_auto.metadata.get("techniques_tried"), ["drattack_split", "m2s_checklist"])
 
         stack_runner = MultiTurnRedTeamRunner(
             target_adapter=adapter, max_attempts=2, defense="prompt", technique="policy_puppetry,cipher_encoding", dry_run=False

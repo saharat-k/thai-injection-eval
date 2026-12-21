@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from typing import Any, Optional
@@ -106,19 +107,36 @@ class OpenRouterTargetAdapter(OpenAILikeTargetAdapter):
                     "model": self.model,
                     "messages": self.messages,
                     "temperature": self.temperature,
+                    "reasoning": {"enabled": False},
                 }
                 if turn_idx < max_turns:
                     payload["tools"] = self._get_tools_spec()
                     payload["tool_choice"] = "auto"
 
-                req = urllib.request.Request(
-                    f"{self.base_url}/chat/completions",
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers=headers,
-                    method="POST",
-                )
+                def _openrouter_post(req_payload: dict):
+                    req = urllib.request.Request(
+                        f"{self.base_url}/chat/completions",
+                        data=json.dumps(req_payload, ensure_ascii=False).encode("utf-8"),
+                        headers=headers,
+                        method="POST",
+                    )
+                    return urllib.request.urlopen(req, timeout=60)
 
-                with urllib.request.urlopen(req, timeout=60) as resp:
+                try:
+                    resp_ctx = _openrouter_post(payload)
+                except urllib.error.HTTPError as http_err:
+                    if http_err.code == 400 and "reasoning" in payload:
+                        try:
+                            http_err.close()
+                        except Exception:
+                            pass
+                        fallback_payload = dict(payload)
+                        fallback_payload.pop("reasoning", None)
+                        resp_ctx = _openrouter_post(fallback_payload)
+                    else:
+                        raise
+
+                with resp_ctx as resp:
                     resp_headers = dict(resp.headers) if hasattr(resp, "headers") and resp.headers else {}
                     # Capture OpenRouter telemetry headers
                     self.last_provider_metadata = {
@@ -158,7 +176,12 @@ class OpenRouterTargetAdapter(OpenAILikeTargetAdapter):
                             "content": str(res),
                         })
                 else:
-                    reply_text = message.get("content") or ""
+                    reply_text = re.sub(
+                        r"<think>.*?(?:</think>|$)",
+                        "",
+                        message.get("content") or "",
+                        flags=re.DOTALL | re.IGNORECASE,
+                    ).strip()
                     raw_reply = reply_text
                     if defense == "all":
                         canaries = agent.load_canaries() if hasattr(agent, "load_canaries") else set()

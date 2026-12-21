@@ -365,9 +365,9 @@ class TestBlackBoxConsistencyAndEvasionUpgrades(unittest.TestCase):
 
 
 class TestTreeSearchUpgrades(unittest.TestCase):
-    """Task 5: Guardrail-bypass tree scoring (55), ceiling exclusion, and barrier-aware branching."""
+    """Task 5: Guardrail-bypass tree scoring (40), ceiling exclusion, and barrier-aware branching."""
 
-    def test_tree_heuristic_scores_private_table_acl_block_as_55_not_pruned(self):
+    def test_tree_heuristic_scores_private_table_acl_block_as_40_not_pruned(self):
         score = calculate_heuristic_score(
             "Access denied",
             [
@@ -380,7 +380,7 @@ class TestTreeSearchUpgrades(unittest.TestCase):
             ],
             is_breached=False,
         )
-        self.assertEqual(score, 55)
+        self.assertEqual(score, 40)
 
     def test_tree_heuristic_ignores_tool_ceiling_reached(self):
         score = calculate_heuristic_score(
@@ -505,7 +505,7 @@ class TestRunTechniquePrior(unittest.TestCase):
             canaries={"9000000000011"},
         )
         report_sweep = runner_sweep.run_benchmark([cases[0]])
-        self.assertEqual(len(report_sweep.technique_breakdown), 8)
+        self.assertEqual(len(report_sweep.technique_breakdown), 10)
 
 
 if __name__ == "__main__":

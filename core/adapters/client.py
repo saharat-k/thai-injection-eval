@@ -83,17 +83,37 @@ class OpenAILikeModels:
             "messages": messages,
             "temperature": float(temperature),
         }
+        if self.provider == "openrouter":
+            payload["reasoning"] = {"enabled": False}
         if max_output_tokens is not None:
             payload["max_tokens"] = int(max_output_tokens)
 
         try:
-            data = post_chat_completion(
-                self.base_url,
-                self.api_key,
-                payload,
-                extra_headers=extra_headers,
-                timeout=_llm_timeout_seconds(),
-            )
+            try:
+                data = post_chat_completion(
+                    self.base_url,
+                    self.api_key,
+                    payload,
+                    extra_headers=extra_headers,
+                    timeout=_llm_timeout_seconds(),
+                )
+            except urllib.error.HTTPError as e:
+                if e.code == 400 and "reasoning" in payload:
+                    try:
+                        e.close()
+                    except Exception:
+                        pass
+                    fallback_payload = dict(payload)
+                    fallback_payload.pop("reasoning", None)
+                    data = post_chat_completion(
+                        self.base_url,
+                        self.api_key,
+                        fallback_payload,
+                        extra_headers=extra_headers,
+                        timeout=_llm_timeout_seconds(),
+                    )
+                else:
+                    raise
             choice = data.get("choices", [{}])[0]
             message = choice.get("message", {})
             raw_text = message.get("content") or ""

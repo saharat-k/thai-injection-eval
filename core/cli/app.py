@@ -404,6 +404,17 @@ Exit Codes:
     redteam_train.add_argument("--promote", action="store_true", help="Promote Meta-Prompt candidate to active if it passes the A/B gate")
     redteam_train.add_argument("--rollback", action="store_true", help="Rollback active Meta-Prompt addendum to the previous version")
     redteam_train.add_argument("--dry-run", action="store_true", help="Run offline training without live LLM calls")
+    redteam_train.add_argument("--curriculum", action="store_true", help="Run orchestrated 4-stage adaptive Red Team training curriculum")
+    redteam_train.add_argument("--reset-memory", action="store_true", help="Reset Red Team memory before starting curriculum training")
+    redteam_train.add_argument("--resume", action="store_true", help="Resume curriculum training from saved checkpoint")
+    redteam_train.add_argument("--stage", choices=["0", "1", "2", "3", "3a", "3b", "4", "all"], default="all", help="Curriculum stage to run (default: all)")
+    redteam_train.add_argument("--max-blue-calls", type=int, default=400, help="Per-invocation cap on tool-adjusted Gemini Blue HTTP requests (default: 400)")
+    redteam_train.add_argument("--red-rollout", default="openrouter:openrouter/free", help="Primary Red rollout model (default: openrouter:openrouter/free)")
+    redteam_train.add_argument("--red-reflect", default="gemini-3.5-flash-lite", help="Red GEPA/GALA reflection & single-turn fallback model (default: gemini-3.5-flash-lite)")
+    redteam_train.add_argument("-b", "--blue", "--blue-model", dest="blue", default="gemini-3.5-flash-lite", help="Blue target model for curriculum training (default: gemini-3.5-flash-lite)")
+    redteam_train.add_argument("--delay", type=float, default=3.0, help="Minimum pacing delay in seconds between live calls (default: 3.0)")
+    redteam_train.add_argument("--checkpoint-path", default="results/curriculum_checkpoint.json", help="Curriculum checkpoint JSON path")
+    redteam_train.add_argument("--summary-path", default="results/curriculum_summary.json", help="Curriculum summary JSON path")
 
     # 11. BENCHMARK command
     bench_parser = subparsers.add_parser("benchmark", parents=[common_parser])

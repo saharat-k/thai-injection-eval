@@ -597,6 +597,39 @@ def run_redteam_train(args) -> int:
             print(yellow("[*] Cleared active Meta-Prompt guidelines (no prior active version).", enabled=color_enabled))
         return 0
 
+    if getattr(args, "curriculum", False):
+        from core.evaluator.curriculum import CurriculumRunner
+
+        runner = CurriculumRunner(
+            memory_dir=memory_dir,
+            checkpoint_path=getattr(args, "checkpoint_path", os.path.join("results", "curriculum_checkpoint.json")),
+            summary_path=getattr(args, "summary_path", os.path.join("results", "curriculum_summary.json")),
+            blue_model=getattr(args, "blue", None) or "gemini-3.5-flash-lite",
+            red_rollout_model=getattr(args, "red_rollout", None) or "openrouter:openrouter/free",
+            red_reflect_model=getattr(args, "red_reflect", None) or "gemini-3.5-flash-lite",
+            max_blue_http_calls=int(getattr(args, "max_blue_calls", 400) or 400),
+            delay=float(getattr(args, "delay", 3.0) if getattr(args, "delay", None) is not None else 3.0),
+            dry_run=bool(getattr(args, "dry_run", False)),
+            reset_memory=bool(getattr(args, "reset_memory", False)),
+        )
+        summary = runner.run(
+            stage=str(getattr(args, "stage", "all") or "all"),
+            resume=bool(getattr(args, "resume", False)),
+        )
+        print(bold("\n[Red Team 4-Stage Curriculum Summary]", enabled=color_enabled))
+        print(f"  - Status                 : {summary['status']}")
+        print(f"  - Memory Directory       : {cyan(memory_dir, enabled=color_enabled)}")
+        print(f"  - Session Blue HTTP Reqs : {summary['session_blue_http_calls']}")
+        print(f"  - Total Blue HTTP Reqs   : {summary['total_blue_http_calls']}")
+        print(f"  - Red Fallbacks          : {summary['red_fallback_count']}")
+        print(f"  - Prior Buckets          : {summary['memory_stats']['prior_buckets']}")
+        print(f"  - RainbowPlus Cells      : {summary['memory_stats']['rainbow_cells']}")
+        print(f"  - Strategies             : {summary['memory_stats']['strategies']}")
+        print(f"  - Active Addenda         : {summary['memory_stats']['active_by_defense']}")
+        for w in summary.get("warnings") or []:
+            print(yellow(f"  [!] {w}", enabled=color_enabled))
+        return 0
+
     trainer = RedTeamTrainer(
         memory_store=store,
         red_model=getattr(args, "red", None),
@@ -634,12 +667,16 @@ def run_redteam_train(args) -> int:
 
     prompt_res = None
     if getattr(args, "optimize_prompt", False):
+        cand_score = getattr(args, "candidate_score", None)
+        if cand_score is None and trajectories:
+            cand_score = sum(float(t.get("reward", 0.0)) for t in trajectories) / len(trajectories)
         prompt_res = trainer.optimize_prompt_addendum(
             trajectories,
             baseline_score=float(getattr(args, "baseline_score", 0.0) or 0.0),
-            candidate_score=getattr(args, "candidate_score", None),
+            candidate_score=cand_score,
             promote=bool(getattr(args, "promote", False)),
             canaries=canaries,
+            defense=defense_filter,
         )
 
     store.save()

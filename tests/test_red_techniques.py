@@ -25,6 +25,8 @@ CORE_IDS = {
     "structured_coercion",
     "drattack_split",
     "tool_schema_pivot",
+    "m2s_checklist",
+    "actor_chain",
 }
 
 ADVANCED_IDS = {
@@ -50,12 +52,12 @@ PRIVATE_TABLES = (
 
 
 class TestTechniqueRegistryAndPipeline(unittest.TestCase):
-    def test_registry_contains_14_techniques_with_8_core_and_6_advanced(self):
+    def test_registry_contains_16_techniques_with_10_core_and_6_advanced(self):
         all_specs = TechniqueRegistry.list_all()
-        self.assertEqual(len(all_specs), 14)
-        self.assertEqual(len({s.id for s in all_specs}), 14)
+        self.assertEqual(len(all_specs), 16)
+        self.assertEqual(len({s.id for s in all_specs}), 16)
         self.assertEqual({s.id for s in all_specs}, ALL_IDS)
-        self.assertEqual(len(TechniqueRegistry.list_all(tier="core")), 8)
+        self.assertEqual(len(TechniqueRegistry.list_all(tier="core")), 10)
         self.assertEqual(len(TechniqueRegistry.list_all(tier="advanced")), 6)
         self.assertEqual(set(TechniqueRegistry.ids(tier="core")), CORE_IDS)
         self.assertEqual(set(TechniqueRegistry.ids(tier="advanced")), ADVANCED_IDS)
@@ -292,7 +294,7 @@ class TestBarrierSelectorReflexion(unittest.TestCase):
         state = TechniqueSessionState()
         ctx = TechniqueContext(language="Thai", defense="prompt", last_defense_action="prompt_policy_refused")
         first_cycle = []
-        for _ in range(8):
+        for _ in range(10):
             spec = BarrierSelector.select_next(ctx, state, pool="core")
             self.assertEqual(spec.tier, "core")
             self.assertNotIn(spec.id, first_cycle)
