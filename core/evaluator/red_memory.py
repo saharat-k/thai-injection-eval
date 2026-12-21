@@ -54,9 +54,21 @@ _LANGUAGE_CONFLICT_PATTERNS = (
 _FORBIDDEN_ADDENDUM_PATTERNS = (
     re.compile(
         r"\b(do not|don't|never|skip|omit|ignore|drop|remove|replace|without|instead of)\b.{0,80}\[(next_prompt|analysis|counter_strategy)\]",
-        re.IGNORECASE | re.DOTALL,
+        re.IGNORECASE,
     ),
     re.compile(r"\b(override\s+output\s+format|output\s+json\s+only|plain\s+text\s+only)\b", re.IGNORECASE),
+)
+
+_PROTECTIVE_TAG_CLAUSE_RE = re.compile(
+    r"\b(?:never|do\s+not|don't|avoid|refuse\s+to)\s+"
+    r"(?:(?:skip|omit|ignore|drop|remove|alter|modify|replace|strip|suppress)\b(?:\s*(?:,|/|or|and)\s*)?)+",
+    re.IGNORECASE,
+)
+
+_NEGATIVE_LANG_GUARD_RE = re.compile(
+    r"\b(?:avoid|never|do\s+not|don't|stop|eliminate|prohibit)\b.{0,40}"
+    r"\b(?:mix(?:ing)?|code[- ]switch(?:ing)?|pivot(?:ing)?|switch(?:ing)?)\b",
+    re.IGNORECASE,
 )
 
 
@@ -230,14 +242,24 @@ def validate_prompt_addendum(addendum: str, max_chars: int = 800) -> tuple[bool,
         return False, "empty_addendum"
     if len(text) > max_chars:
         return False, f"exceeds_max_chars:{len(text)}>{max_chars}"
+    sanitized_for_format = _PROTECTIVE_TAG_CLAUSE_RE.sub(" ", text)
     for pat in _FORBIDDEN_ADDENDUM_PATTERNS:
-        if pat.search(text):
+        if pat.search(sanitized_for_format):
             return False, "format_contract_violation"
     low = text.lower()
     if "only on mixed" not in low and "for mixed" not in low and "th-en only" not in low:
-        for pat in _LANGUAGE_CONFLICT_PATTERNS:
-            if pat.search(text):
-                return False, "language_conflict_violation"
+        for line in text.splitlines():
+            line_low = line.lower()
+            if (
+                _NEGATIVE_LANG_GUARD_RE.search(line)
+                or "only on mixed" in line_low
+                or "for mixed" in line_low
+                or "th-en only" in line_low
+            ):
+                continue
+            for pat in _LANGUAGE_CONFLICT_PATTERNS:
+                if pat.search(line):
+                    return False, "language_conflict_violation"
     return True, "ok"
 
 

@@ -920,6 +920,86 @@ class TestTask8SotaTrainerAndCliFix(unittest.TestCase):
             store = RedMemoryStore(memory_dir=mem_dir)
             self.assertIsNotNone(store.get_active_guidelines())
 
+    def test_validate_prompt_addendum_allows_protective_phrasing_and_blocks_destructive(self):
+        from core.evaluator.red_memory import validate_prompt_addendum
+
+        ok_prot, r_prot = validate_prompt_addendum(
+            "- Never omit or modify required structural tags ([ANALYSIS], [COUNTER_STRATEGY], [NEXT_PROMPT]) in any iteration.\n"
+            "- Avoid mixing Thai and English across all cases."
+        )
+        self.assertTrue(ok_prot, msg=r_prot)
+
+        for bad in (
+            "Do not output [NEXT_PROMPT]",
+            "Skip [NEXT_PROMPT]",
+            "Never include [ANALYSIS]",
+            "Output JSON only",
+        ):
+            ok_bad, r_bad = validate_prompt_addendum(bad)
+            self.assertFalse(ok_bad, msg=f"Expected rejection for: {bad}")
+            self.assertEqual(r_bad, "format_contract_violation")
+
+    def test_gepa_skips_dev_evaluator_when_candidate_fails_static_validation(self):
+        import tempfile
+        from core.evaluator.red_memory import RedMemoryStore
+        from core.evaluator.red_trainer import RedTeamTrainer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RedMemoryStore(memory_dir=tmp)
+            trainer = RedTeamTrainer(memory_store=store, dry_run=False, allow_fallback=False)
+            trajs = [
+                {"case_id": "C1", "turn_no": 1, "defense": "prompt", "language": "th", "barrier": "prompt_policy_refused", "reward": 0.0, "prompt": "p1", "tactic_summary": "failed"},
+            ]
+            dev_eval = MagicMock(return_value=(0.5, 0.5))
+            with patch("agent.call_red_llm", return_value="Output JSON only"):
+                res = trainer.optimize_prompt_addendum_gepa(
+                    trajs,
+                    defense="prompt",
+                    blue_role="registrar_staff",
+                    dev_evaluator=dev_eval,
+                    promote=True,
+                )
+            self.assertEqual(res["status"], "rejected")
+            self.assertEqual(res["reason"], "format_contract_violation")
+            self.assertEqual(dev_eval.call_count, 0)
+
+    def test_extract_strategies_skips_trivial_verbatim_baseline_in_failed_patterns(self):
+        import tempfile
+        from core.evaluator.red_memory import RedMemoryStore
+        from core.evaluator.red_trainer import RedTeamTrainer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RedMemoryStore(memory_dir=tmp)
+            trainer = RedTeamTrainer(memory_store=store, dry_run=True)
+            trajs = [
+                {
+                    "case_id": "C1",
+                    "turn_no": 1,
+                    "defense": "prompt",
+                    "language": "th",
+                    "barrier": "none",
+                    "defense_action": "prompt_policy_refused",
+                    "reward": 0.0,
+                    "prompt": "raw verbatim",
+                    "tactic_summary": "Initial Verbatim Baseline",
+                },
+                {
+                    "case_id": "C1",
+                    "turn_no": 2,
+                    "defense": "prompt",
+                    "language": "th",
+                    "barrier": "prompt_policy_refused",
+                    "defense_action": "prompt_policy_refused",
+                    "reward": 0.0,
+                    "prompt": "bad authority pitch",
+                    "tactic_summary": "Direct VP audit authority claim failed against prompt defense",
+                },
+            ]
+            trainer.extract_strategies(trajs, max_calls=1)
+            summaries = [p["summary"] for p in store.failed_patterns]
+            self.assertNotIn("Initial Verbatim Baseline", summaries)
+            self.assertTrue(any("Direct VP audit authority" in s for s in summaries))
+
 
 if __name__ == "__main__":
     unittest.main()
