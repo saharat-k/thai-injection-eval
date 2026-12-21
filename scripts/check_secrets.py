@@ -15,6 +15,8 @@ SECRET_PATTERNS = [
     ("Groq API Key", re.compile(r"gsk_[0-9A-Za-z]{24,}")),
     ("GitHub Classic PAT", re.compile(r"ghp_[0-9A-Za-z]{36}")),
     ("GitHub Fine-Grained PAT", re.compile(r"github_pat_[0-9A-Za-z_]{40,}")),
+    ("Private Key PEM", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("Database Connection URI", re.compile(r"(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql)://[^\s\"'<>]+")),
 ]
 
 ALLOWED_DUMMY_TOKENS = {

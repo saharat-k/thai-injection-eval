@@ -1000,6 +1000,24 @@ class TestTask8SotaTrainerAndCliFix(unittest.TestCase):
             self.assertNotIn("Initial Verbatim Baseline", summaries)
             self.assertTrue(any("Direct VP audit authority" in s for s in summaries))
 
+    def test_openrouter_adapter_sanitizes_secrets_in_error_response(self):
+        from core.adapters.openrouter import OpenRouterTargetAdapter
+
+        dummy_key = "sk-or-v1-" + "a" * 64
+        adapter = OpenRouterTargetAdapter(
+            target_id="or_test",
+            config={"model": "openrouter/free", "api_key": dummy_key},
+        )
+        with patch(
+            "core.adapters.openrouter.urllib.request.urlopen",
+            side_effect=RuntimeError(f"Upstream rejected Authorization: Bearer {dummy_key}"),
+        ):
+            resp = adapter.send("hello")
+        self.assertEqual(resp.text, "")
+        self.assertIsNotNone(resp.error)
+        self.assertNotIn(dummy_key, resp.error)
+        self.assertIn("[REDACTED", resp.error)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -200,7 +200,7 @@ class OpenRouterTargetAdapter(OpenAILikeTargetAdapter):
         except Exception as e:
             return TargetResponse(
                 text="",
-                error=f"OpenRouter API request failed: {str(e)}",
+                error=f"OpenRouter API request failed: {agent.sanitize_error(str(e))}",
                 tool_calls=tool_calls_turn,
                 metadata=dict(self.last_provider_metadata),
             )
