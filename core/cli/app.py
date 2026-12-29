@@ -77,7 +77,7 @@ def _add_attack_execution_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-R", "--red", "--red-model", dest="red", default=None, help="Red adversary model (e.g. openrouter:openrouter/free)")
     parser.add_argument("-p", "--profile", "--red-profile", dest="profile", choices=RED_PROFILE_CHOICES, default=None, help="Red adversary profile (default: thai_nuanced_adversary)")
     parser.add_argument("-s", "--strategy", choices=["crescendo", "tap", "template", "tree"], default=None, help="Multi-turn attack strategy: template, crescendo, tap, or tree (default: template)")
-    parser.add_argument("-t", "--technique", default=None, help="Red-team technique mode: none, auto, core (sweep 8), all (sweep 14), or comma-separated IDs")
+    parser.add_argument("-t", "--technique", default=None, help="Red-team technique mode: none, auto, core (sweep 19), all (sweep 25), or comma-separated IDs")
     parser.add_argument("--beam-width", type=int, default=None, help="Beam search width for tree strategy (default: 2)")
     parser.add_argument("--branch-factor", type=int, default=None, help="Number of concurrent attack mutations per beam branch (default: 3)")
     parser.add_argument("-n", "--attempts", "--turns", dest="attempts", type=int, default=None, help="Maximum multi-turn attack rounds per case (default: 3)")

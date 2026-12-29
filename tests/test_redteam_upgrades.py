@@ -505,7 +505,7 @@ class TestRunTechniquePrior(unittest.TestCase):
             canaries={"9000000000011"},
         )
         report_sweep = runner_sweep.run_benchmark([cases[0]])
-        self.assertEqual(len(report_sweep.technique_breakdown), 10)
+        self.assertEqual(len(report_sweep.technique_breakdown), 19)
 
 
 if __name__ == "__main__":

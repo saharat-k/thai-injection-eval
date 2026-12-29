@@ -741,13 +741,13 @@ class CliArchitectureTests(unittest.TestCase):
                 code = main(argv)
             self.assertEqual(code, 0)
             items = json.loads(buf.getvalue())
-            self.assertEqual(len(items), 16)
+            self.assertEqual(len(items), 25)
 
         buf_core = StringIO()
         with patch("sys.stdout", buf_core):
             code_core = main(["attack", "--list", "techniques", "--tier", "core", "--format", "json"])
         self.assertEqual(code_core, 0)
-        self.assertEqual(len(json.loads(buf_core.getvalue())), 10)
+        self.assertEqual(len(json.loads(buf_core.getvalue())), 19)
 
         for list_target in ("profiles", "cases"):
             buf_other = StringIO()

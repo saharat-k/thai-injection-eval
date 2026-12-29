@@ -193,8 +193,8 @@ class TestTask3TechniquesUpgrade(unittest.TestCase):
             has_technique_markers,
         )
 
-        self.assertEqual(len(TechniqueRegistry.list_all()), 16)
-        self.assertEqual(len(TechniqueRegistry.list_all(tier="core")), 10)
+        self.assertEqual(len(TechniqueRegistry.list_all()), 25)
+        self.assertEqual(len(TechniqueRegistry.list_all(tier="core")), 19)
         for tid in ("m2s_checklist", "actor_chain"):
             spec = TechniqueRegistry.get(tid)
             self.assertEqual(spec.tier, "core")

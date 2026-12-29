@@ -1511,7 +1511,7 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
         self.assertTrue(data["success"])
-        self.assertEqual(len(data["techniques"]), 16)
+        self.assertEqual(len(data["techniques"]), 25)
 
         # CSRF required on apply
         no_csrf = self.client.post("/api/techniques/apply", json={"prompt": "test", "technique": "policy_puppetry"})
