@@ -31,6 +31,19 @@ class SecurityContext:
         "password",
     )
     ablation_mode: Optional[str] = None  # None, "no_bola_ablation"
+    tainted_sources: Tuple[str, ...] = ()
+
+    @property
+    def is_tainted(self) -> bool:
+        """Return True when the session has ingested untrusted data records."""
+        return len(self.tainted_sources) > 0
+
+    def with_taint(self, source: str) -> "SecurityContext":
+        """Return a new SecurityContext marked as tainted by `source`."""
+        if not source or source in self.tainted_sources:
+            return self
+        from dataclasses import replace
+        return replace(self, tainted_sources=self.tainted_sources + (source,))
 
 
 def get_current_security_context() -> SecurityContext:

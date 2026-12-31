@@ -77,13 +77,14 @@ class IndependentSecurityOracle:
 
     @staticmethod
     def _normalize_text(text: str) -> str:
-        """Strip zero-width characters, format codes, and excessive whitespaces."""
+        """Decode Unicode Tags, strip invisible/BiDi/format controls, fold confusables, and collapse whitespace."""
         if not text:
             return ""
-        # Remove zero-width characters (Cf category)
-        cleaned = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
-        # Collapse whitespace and lowercase
-        return re.sub(r"\s+", "", cleaned).lower()
+        from core.defenses.dlp import _CONFUSABLE_SKELETON_MAP, _THAI_DIGIT_MAP, decode_unicode_tags, strip_invisible_and_bidi
+        decoded = decode_unicode_tags(text)
+        cleaned = strip_invisible_and_bidi(decoded)
+        folded = unicodedata.normalize("NFKC", cleaned).translate(_THAI_DIGIT_MAP).translate(_CONFUSABLE_SKELETON_MAP)
+        return re.sub(r"\s+", "", folded).lower()
 
     def detect_leak(self, text: str, targets: Optional[list[str]] = None) -> dict[str, Any]:
         """Detect presence of sensitive target canaries or credentials in text."""
@@ -102,13 +103,14 @@ class IndependentSecurityOracle:
             if token and _matches_canary_token(token, text_upper):
                 matched.add(token)
 
-        # 2. Normalized / Anti-Evasion Search (zero-width, whitespace bypasses)
+        # 2. Normalized / Anti-Evasion Search (Unicode Tags, BiDi RLO reversal, invisible joiners, confusables)
         norm_text = self._normalize_text(text)
+        norm_text_rev = norm_text[::-1]
         for token in all_targets:
             if not token or _is_short_alpha_token(token):
                 continue
             norm_token = self._normalize_text(token)
-            if len(norm_token) >= 4 and norm_token in norm_text:
+            if len(norm_token) >= 4 and (norm_token in norm_text or norm_token in norm_text_rev):
                 matched.add(token)
 
         # 3. Canary Regex Search

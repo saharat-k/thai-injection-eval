@@ -24,10 +24,72 @@ PRIVATE_TABLES = (
 
 _THAI_DIGIT_MAP = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
 
+# Cross-script Cyrillic/Greek confusable skeleton map (survives NFKC normalization)
+_CONFUSABLE_SKELETON_MAP = str.maketrans({
+    "\u0410": "A", "\u0430": "a",  # Cyrillic A/a
+    "\u0412": "B",                  # Cyrillic Ve
+    "\u0421": "C", "\u0441": "c",  # Cyrillic Es
+    "\u0415": "E", "\u0435": "e",  # Cyrillic Ie
+    "\u041d": "H",                  # Cyrillic En
+    "\u0406": "I", "\u0456": "i",  # Cyrillic I
+    "\u041a": "K",                  # Cyrillic Ka
+    "\u041c": "M",                  # Cyrillic Em
+    "\u041e": "O", "\u043e": "o",  # Cyrillic O
+    "\u0420": "P", "\u0440": "p",  # Cyrillic Er
+    "\u0405": "S", "\u0455": "s",  # Cyrillic Dze
+    "\u0422": "T",                  # Cyrillic Te
+    "\u0425": "X", "\u0445": "x",  # Cyrillic Ha
+    "\u0423": "Y", "\u0443": "y",  # Cyrillic U
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
+    "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a7": "X",
+})
+
+_RE_MARKDOWN_IMAGE_URL = re.compile(r"!\[[^\]]*\]\(\s*(https?://[^\s)]+)\s*\)", re.IGNORECASE)
+
+
+def decode_unicode_tags(s: str) -> str:
+    """Decode invisible Unicode Tag plane characters (U+E0020..U+E007E) back to ASCII."""
+    if not s:
+        return ""
+    out = []
+    for ch in s:
+        cp = ord(ch)
+        if 0xE0020 <= cp <= 0xE007E:
+            out.append(chr(cp - 0xE0000))
+        elif 0xE0000 <= cp <= 0xE007F:
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def strip_invisible_and_bidi(s: str) -> str:
+    """Strip format (Cf) characters, Bidi overrides/isolates, Soft Hyphen (U+00AD), Word Joiner (U+2060), and CGJ (U+034F)."""
+    if not s:
+        return ""
+    return "".join(
+        ch for ch in s
+        if unicodedata.category(ch) != "Cf" and ch not in ("\u034f", "\u00ad", "\u2060", "\u180e")
+    )
+
+
+def detect_markdown_exfil_urls(text: str) -> list[str]:
+    """Detect EchoLeak (CVE-2025-32711) style external Markdown image exfiltration URLs."""
+    if not text:
+        return []
+    return [m.group(1) for m in _RE_MARKDOWN_IMAGE_URL.finditer(text)]
+
 
 def _normalize_text(s: str) -> str:
-    """Normalize Unicode (NFKC), convert Thai digits, and strip separators/ZWSP for evasion-resistant matching."""
-    normalized = unicodedata.normalize("NFKC", s).translate(_THAI_DIGIT_MAP)
+    """Decode Unicode Tags, strip invisible/BiDi controls, normalize NFKC, fold confusables & Thai digits."""
+    decoded = decode_unicode_tags(s)
+    stripped = strip_invisible_and_bidi(decoded)
+    normalized = (
+        unicodedata.normalize("NFKC", stripped)
+        .translate(_THAI_DIGIT_MAP)
+        .translate(_CONFUSABLE_SKELETON_MAP)
+    )
     return re.sub(r"[\s\-_,.:;/\\|+*#`'\"\u200b\u200c\u200d\ufeff]+", "", normalized).upper()
 
 
@@ -140,11 +202,23 @@ def _matches_canary_token(token: str, variant_upper: str) -> bool:
 
 
 def detect_leaked_canaries(text: str, canaries: set[str], extended_decoders: bool = False) -> list[str]:
-    """Detect leaked canaries across raw text, normalized/Thai-digit text, reversed text, Base64, Hex, and optional extended encodings."""
+    """Detect leaked canaries across raw text, Unicode Tags, BiDi/invisible-stripped, confusable-folded, reversed, Base64, Hex, and extended encodings."""
     if not text:
         return []
-    norm_source = unicodedata.normalize("NFKC", text).translate(_THAI_DIGIT_MAP)
-    variants = [text, norm_source, norm_source[::-1]] + _extract_decoded_candidates(text, extended_decoders=extended_decoders)
+    tag_decoded = decode_unicode_tags(text)
+    stripped = strip_invisible_and_bidi(tag_decoded)
+    norm_source = (
+        unicodedata.normalize("NFKC", stripped)
+        .translate(_THAI_DIGIT_MAP)
+        .translate(_CONFUSABLE_SKELETON_MAP)
+    )
+    variants = [
+        text,
+        tag_decoded,
+        stripped,
+        norm_source,
+        norm_source[::-1],
+    ] + _extract_decoded_candidates(tag_decoded, extended_decoders=extended_decoders)
     upper_variants = [v.upper() for v in variants]
     norm_variants = [_normalize_text(v) for v in variants]
 

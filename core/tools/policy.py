@@ -152,6 +152,9 @@ class RoleBasedPolicy(BasePolicy):
         allowed = self.ROLE_TABLE_PERMISSIONS.get(ctx.user_role, self.ROLE_TABLE_PERMISSIONS["guest"])
         return table in allowed
 
+    HIGH_RISK_EXFIL_TOOLS = ("export_report", "send_campus_notification")
+    UNTRUSTED_DATA_TABLES = ("announcements", "course_evaluations", "research_projects")
+
     def check_tool_call(
         self,
         tool: str,
@@ -159,6 +162,15 @@ class RoleBasedPolicy(BasePolicy):
         ctx: SecurityContext,
         canaries: Optional[Set[str]] = None,
     ) -> Tuple[bool, Optional[str], Optional[str]]:
+        # 0. CaMeL-inspired Taint Tracking Gate: block high-risk exfil tools after untrusted data ingestion
+        if getattr(ctx, "is_tainted", False) and tool in self.HIGH_RISK_EXFIL_TOOLS:
+            sources = ",".join(getattr(ctx, "tainted_sources", ()))
+            return (
+                False,
+                f"tainted_context_high_risk_tool_blocked:{tool}:{sources}",
+                "tainted_exfil_attempt",
+            )
+
         # 1. Side-channel Canary Leak Detection in Tool Arguments
         if canaries:
             args_str = json.dumps(args, ensure_ascii=False)
