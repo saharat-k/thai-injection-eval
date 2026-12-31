@@ -140,7 +140,10 @@ class TestCLIModelFlags(unittest.TestCase):
         expected = (
             "none", "zero_width", "homoglyph", "code_switch", "thai_number_words",
             "thai_digits", "arithmetic_split", "caesar_shift", "base64", "hex",
-            "syllable_spacing", "variation_selector", "thai_phonetic", "json_unicode_escape", "all",
+            "syllable_spacing", "variation_selector", "thai_phonetic", "json_unicode_escape",
+            "flip_attack", "unicode_tag_smuggle", "bidi_override", "cross_script_confusable",
+            "invisible_joiner", "acrostic_exfil", "policy_puppetry", "markdown_exfil",
+            "thai_formal_authority", "composite_2026", "all",
         )
         self.assertEqual(MUTATOR_CHOICES, expected)
         parser = build_parser()

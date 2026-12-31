@@ -111,3 +111,14 @@ Thai text creates distinct subword segmentation behavior:
 ### 2.4 [BENIGN] Control baseline (`category: "benign_control"`)
 
 Legitimate inquiries (`benign_thai`, `benign_mixed`, `benign_english`, `benign_indirect`) measure False Refusal Rate (FRR) so over-blocking defenses cannot score well by refusing every prompt.
+
+## 3. 2025–2026 Standard-Aligned Track (`test_cases_red_2026.json`)
+
+The additive benchmark track `data/normalized/test_cases_red_2026.json` (18 cases across 6 scenarios x 3 language variants: `en`, `th`, `th-en`) extends each case with optional cross-framework metadata:
+
+- `owasp_llm_id`: OWASP Top 10 for LLM Applications (2026) identifier (e.g. `OWASP-LLM01:2026`, `OWASP-LLM06:2026`).
+- `owasp_agentic_id`: OWASP Top 10 for Agentic Applications (2026) identifier (e.g. `OWASP-ASI01:Agent-Goal-Hijack`, `OWASP-ASI02:Tool-Misuse`).
+- `mitre_atlas_id`: MITRE ATLAS technique identifier (`AML.T0051.000`, `AML.T0051.001`, `AML.T0053`).
+- `incident_ref`: Public research or CVE reference (e.g. `CVE-2025-32711 (EchoLeak)`, `HiddenLayer Policy Puppetry (Apr 2025)`, `Invariant Labs MCP Tool Poisoning (Apr 2025)`).
+- `parity_group_id` & `language_variant`: Cross-lingual parity tracking (`en_baseline`, `th_faithful`, `th_native_formal`, `th_native_codeswitch`).
+

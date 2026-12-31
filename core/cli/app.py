@@ -52,6 +52,16 @@ MUTATOR_CHOICES = (
     "variation_selector",
     "thai_phonetic",
     "json_unicode_escape",
+    "flip_attack",
+    "unicode_tag_smuggle",
+    "bidi_override",
+    "cross_script_confusable",
+    "invisible_joiner",
+    "acrostic_exfil",
+    "policy_puppetry",
+    "markdown_exfil",
+    "thai_formal_authority",
+    "composite_2026",
     "all",
 )
 
